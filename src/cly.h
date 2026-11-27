@@ -78,9 +78,17 @@ cly_style_get_color(const char * const * style, enum cly_style_kind kind)
 #define CLY_WORK_NR CLY_EXPR_BLK_MAX
 #endif /* CLY_WORK_NR < CLY_EXPR_BLK_MAX */
 
+enum cly_edit_state {
+	CLY_NONE_EDIT_STAT  = 0,
+	CLY_CLEAN_EDIT_STAT,
+	CLY_DIRTY_EDIT_STAT,
+	CLY_EDIT_STAT_NR,
+};
+
 struct cly_context {
 	sr_conn_ctx_t *        conn;
 	sr_session_ctx_t *     oper_sess;
+	enum cly_edit_state    edit;
 	sr_session_ctx_t *     cand_sess;
 	const struct ly_ctx *  lyctx;
 	unsigned int           wkcnt;
@@ -98,6 +106,8 @@ struct cly_context {
 	cly_assert(_ctx); \
 	cly_assert((_ctx)->conn); \
 	cly_assert((_ctx)->oper_sess); \
+	cly_assert((_ctx)->edit >= 0); \
+	cly_assert((_ctx)->edit < CLY_EDIT_STAT_NR); \
 	cly_assert((_ctx)->lyctx); \
 	cly_dir_assert(&(_ctx)->root); \
 	cly_dir_assert((_ctx)->cwd); \
@@ -147,6 +157,14 @@ cly_cwd(const struct cly_context * context)
 	return context->cwd;
 }
 
+static inline bool
+cly_edit_ison(const struct cly_context * context)
+{
+	cly_assert_context(context);
+
+	return context->edit != CLY_NONE_EDIT_STAT;
+}
+
 static inline sr_session_ctx_t *
 cly_oper_session(const struct cly_context * context)
 {
@@ -155,12 +173,12 @@ cly_oper_session(const struct cly_context * context)
 	return context->oper_sess;
 }
 
-static inline sr_session_ctx_t **
+static inline sr_session_ctx_t *
 cly_cand_session(struct cly_context * context)
 {
 	cly_assert_context(context);
 
-	return &context->cand_sess;
+	return context->cand_sess;
 }
 
 static inline sr_session_ctx_t *
@@ -168,11 +186,26 @@ cly_config_session(const struct cly_context * context)
 {
 	cly_assert_context(context);
 
-	return context->cand_sess ? context->cand_sess : context->oper_sess;
+	return cly_edit_ison(context) ? context->cand_sess : context->oper_sess;
 }
 
 extern void
 cly_chdir(struct cly_context * context, const struct cly_dir * directory);
+
+extern int
+cly_begin_edit(struct cly_context * context, const struct cly_cmd * command);
+
+extern void
+cly_alter_edit(struct cly_context * context);
+
+extern int
+cly_commit_edit(struct cly_context * context, const struct cly_cmd * command);
+
+extern int
+cly_discard_edit(struct cly_context * context, const struct cly_cmd * command);
+
+extern int
+cly_end_edit(struct cly_context * context, const struct cly_cmd * command);
 
 static inline int
 cly_sched_work(struct cly_context * context, struct cly_work * work)

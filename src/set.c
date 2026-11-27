@@ -83,16 +83,22 @@ cly_set_exec_work(struct cly_work * work, struct cly_context * context)
 	            ((const struct cly_set_work *)work)->cmd)->max_chg);
 	cly_assert_context(context);
 
-	sr_session_ctx_t *          sess = *cly_cand_session(context);
 	const struct cly_set_work * wk = (const struct cly_set_work *)work;
 	const struct cly_set_cmd *  cmd = (const struct cly_set_cmd *)wk->cmd;
 
-	if (sess)
-		return cly_change_exec_batch(wk->changes,
-		                             cmd->path,
-		                             cmd->len,
-		                             sess,
-		                             wk->cmd);
+	if (cly_edit_ison(context)) {
+		int ret;
+
+		ret = cly_change_exec_batch(wk->changes,
+		                            cmd->path,
+		                            cmd->len,
+		                            cly_cand_session(context),
+		                            wk->cmd);
+		if (!ret)
+			cly_alter_edit(context);
+
+		return ret;
+	}
 
 	cly_cmd_talk(wk->cmd, "no ongoing edition");
 
@@ -448,7 +454,7 @@ cly_arg_complete_leaf_parm(const struct cly_arg * argument,
 	cly_assert_context(context);
 	cly_match_assert(matches);
 
-	if (*cly_cand_session(context)) {
+	if (cly_edit_ison(context)) {
 		const struct cly_arg_leaf_parm * parm =
 			(const struct cly_arg_leaf_parm *)argument;
 
@@ -904,9 +910,7 @@ cly_arg_complete_key_values(const struct cly_arg_key * key,
 	cly_assert_context(context);
 	cly_match_assert(matches);
 
-	sr_session_ctx_t * sess = *cly_cand_session(context);
-
-	if (sess) {
+	if (cly_edit_ison(context)) {
 		char *                         path;
 		const struct cly_arg_key_compl compl = {
 			.word    = word,
@@ -915,7 +919,7 @@ cly_arg_complete_key_values(const struct cly_arg_key * key,
 		};
 
 		path = srepo_sch_node_path((const struct lysc_node *)key->leaf);
-		srepo_dat_loadn_iter(sess,
+		srepo_dat_loadn_iter(cly_cand_session(context),
 		                     path,
 		                     1,
 		                     0,
@@ -996,18 +1000,24 @@ cly_set_exec_list_work(struct cly_work * work, struct cly_context * context)
 	                        ((const struct cly_set_work *)work)->cmd);
 	cly_assert_context(context);
 
-	sr_session_ctx_t *               sess = *cly_cand_session(context);
 	const struct cly_set_list_work * wk = (const struct cly_set_list_work *)
 	                                      work;
 	const struct cly_set_list_cmd *  cmd = (const struct cly_set_list_cmd *)
 	                                       wk->super.cmd;
 
-	if (sess)
-		return cly_change_exec_list_batch(wk->super.changes,
-		                                  &cmd->path,
-		                                  wk->preds,
-		                                  sess,
-		                                  wk->super.cmd);
+	if (cly_edit_ison(context)) {
+		int ret;
+
+		ret = cly_change_exec_list_batch(wk->super.changes,
+		                                 &cmd->path,
+		                                 wk->preds,
+		                                 cly_cand_session(context),
+		                                 wk->super.cmd);
+		if (!ret)
+			cly_alter_edit(context);
+
+		return ret;
+	}
 
 	cly_cmd_talk(wk->super.cmd, "no ongoing edition");
 
@@ -1138,7 +1148,7 @@ cly_set_complete_list_args(const struct cly_cmd * command,
                            const char * const     argv[],
                            struct cly_match *     matches)
 {
-	if (*cly_cand_session(context)) {
+	if (cly_edit_ison(context)) {
 		const struct cly_node * arg;
 		int                     cnt = 0;
 

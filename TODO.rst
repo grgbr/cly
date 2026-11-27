@@ -40,6 +40,7 @@ TODO
    #. header repeat when not paged
    #. render human readable informations
    #. model data groups ?
+   #. add option to render default values
 
 #. command tree browsing
 
@@ -68,3 +69,5 @@ TODO
 #. help support
    
 #. UART window resize handling
+
+#. datastore locking

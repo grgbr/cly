@@ -12,6 +12,7 @@
 #include "exit.h"
 #include "quit.h"
 #include <utils/signal.h>
+#include <srutils/srepo/data.h>
 
 /******************************************************************************
  * Utilities
@@ -80,19 +81,13 @@ cly_exec_workq(struct cly_context * context)
  * Overall cly context handling
  ******************************************************************************/
 
-static bool
-cly_shell_ison(const struct cly_context * context)
-{
-	return context->interact;
-}
-
 void
 cly_chdir(struct cly_context * context, const struct cly_dir * directory)
 {
 	cly_assert_context(context);
 	cly_dir_assert(directory);
 
-	if (cly_shell_ison(context)) {
+	if (context->interact) {
 		char *  path;
 		ssize_t len __unused;
 
@@ -107,6 +102,256 @@ cly_chdir(struct cly_context * context, const struct cly_dir * directory)
 	}
 
 	context->cwd = directory;
+}
+
+static
+int
+cly_commit_cand_dstore(struct cly_context *   context,
+                       const struct cly_cmd * command)
+{
+	cly_assert_context(context);
+	cly_assert(context->edit == CLY_DIRTY_EDIT_STAT);
+	cly_assert(context->cand_sess);
+	cly_assert(!srepo_has_changes(context->cand_sess));
+	cly_cmd_assert(command);
+
+	sr_error_t err;
+
+	err = srepo_validate(context->cand_sess, NULL);
+	if (err != SR_ERR_OK) {
+		cly_cmd_talk(command,
+		             "cannot commit editions: invalid content: %s",
+		             sr_strerror(err));
+		return -EINVAL;
+	}
+
+	srepo_switch_dstore(context->cand_sess, SR_DS_RUNNING);
+	err = srepo_copy_config(context->cand_sess, NULL, SR_DS_CANDIDATE);
+	srepo_switch_dstore(context->cand_sess, SR_DS_CANDIDATE);
+	if (err == SR_ERR_OK) {
+		context->edit = CLY_CLEAN_EDIT_STAT;
+		if (context->interact)
+			cly_shell_update_prompt_suffix('$');
+		return 0;
+	}
+
+	cly_cmd_talk(command, "cannot commit editions: %s", sr_strerror(err));
+
+	return -EPERM;
+}
+
+static
+int
+cly_discard_cand_dstore(struct cly_context *   context,
+                        const struct cly_cmd * command)
+{
+	cly_assert_context(context);
+	cly_assert(context->edit == CLY_DIRTY_EDIT_STAT);
+	cly_assert(context->cand_sess);
+	cly_assert(!srepo_has_changes(context->cand_sess));
+	cly_cmd_assert(command);
+
+	sr_error_t err;
+
+	err = srepo_copy_config(context->cand_sess, NULL, SR_DS_RUNNING);
+	if (err == SR_ERR_OK) {
+		context->edit = CLY_CLEAN_EDIT_STAT;
+		if (context->interact)
+			cly_shell_update_prompt_suffix('$');
+		return 0;
+	}
+
+	cly_cmd_talk(command, "cannot discard editions: %s", sr_strerror(err));
+
+	return -EPERM;
+}
+
+static
+int
+cly_open_cand_dstore(struct cly_context *   context,
+                     const struct cly_cmd * command)
+{
+	cly_assert_context(context);
+	cly_assert(context->edit == CLY_NONE_EDIT_STAT);
+	cly_cmd_assert(command);
+
+	sr_error_t err;
+	int        ret = -EPERM;
+
+#warning sr_lock() candidate store
+	err = srepo_session_start(context->conn,
+	                          SR_DS_CANDIDATE,
+	                          &context->cand_sess);
+	if (err != SR_ERR_OK)
+		goto err;
+
+	err = srepo_copy_config(context->cand_sess, NULL, SR_DS_RUNNING);
+	if (err == SR_ERR_OK) {
+		context->edit = CLY_CLEAN_EDIT_STAT;
+		cly_info("entered edition");
+		if (context->interact)
+			cly_shell_update_prompt_suffix('$');
+		return 0;
+	}
+
+	err = srepo_session_stop(context->cand_sess);
+	if (err != SR_ERR_OK)
+		ret = -ESHUTDOWN;
+
+err:
+	cly_cmd_talk(command, "cannot begin edition: %s", sr_strerror(err));
+
+	return ret;
+}
+
+static
+int
+cly_close_cand_dstore(struct cly_context *   context,
+                      const struct cly_cmd * command)
+{
+	cly_assert_context(context);
+	cly_assert(context->edit != CLY_NONE_EDIT_STAT);
+	cly_assert(context->cand_sess);
+	cly_assert(!srepo_has_changes(context->cand_sess));
+	cly_cmd_assert(command);
+
+	sr_error_t err;
+
+#warning sr_unlock() candidate store
+
+	if (context->edit == CLY_DIRTY_EDIT_STAT) {
+		err = srepo_copy_config(context->cand_sess,
+		                        NULL,
+		                        SR_DS_RUNNING);
+		if (err != SR_ERR_OK) {
+			srepo_session_stop(context->cand_sess);
+			goto err;
+		}
+	}
+
+	err = srepo_session_stop(context->cand_sess);
+	if (err != SR_ERR_OK)
+		goto err;
+
+	context->edit = CLY_NONE_EDIT_STAT;
+	if (context->interact)
+		cly_shell_update_prompt_suffix('>');
+
+	cly_info("exited edition");
+
+	return 0;
+
+err:
+	cly_cmd_talk(command, "cannot exit edition: %s", sr_strerror(err));
+
+	return -ESHUTDOWN;
+}
+
+int
+cly_begin_edit(struct cly_context * context, const struct cly_cmd * command)
+{
+	cly_assert_context(context);
+
+	switch (context->edit) {
+	case CLY_NONE_EDIT_STAT:
+		return cly_open_cand_dstore(context, command);
+
+	case CLY_CLEAN_EDIT_STAT:
+	case CLY_DIRTY_EDIT_STAT:
+		cly_cmd_talk(command, "edition already ongoing");
+		return 0;
+
+	default:
+		cly_assert(0);
+	}
+}
+
+void
+cly_alter_edit(struct cly_context * context)
+{
+	cly_assert_context(context);
+
+	switch (context->edit) {
+	case CLY_CLEAN_EDIT_STAT:
+		cly_assert(context->cand_sess);
+		context->edit = CLY_DIRTY_EDIT_STAT;
+		if (context->interact)
+			cly_shell_update_prompt_suffix('#');
+		return;
+
+	case CLY_DIRTY_EDIT_STAT:
+		cly_assert(context->cand_sess);
+		return;
+
+	case CLY_NONE_EDIT_STAT:
+	default:
+		cly_assert(0);
+	}
+}
+
+int
+cly_commit_edit(struct cly_context * context, const struct cly_cmd * command)
+{
+	cly_assert_context(context);
+
+	switch (context->edit) {
+	case CLY_NONE_EDIT_STAT:
+		cly_cmd_talk(command, "no ongoing edition");
+		return 0;
+
+	case CLY_CLEAN_EDIT_STAT:
+		cly_assert(context->cand_sess);
+		cly_cmd_talk(command, "no edition to commit");
+		return 0;
+
+	case CLY_DIRTY_EDIT_STAT:
+		return cly_commit_cand_dstore(context, command);
+
+	default:
+		cly_assert(0);
+	}
+}
+
+int
+cly_discard_edit(struct cly_context * context, const struct cly_cmd * command)
+{
+	cly_assert_context(context);
+
+	switch (context->edit) {
+	case CLY_NONE_EDIT_STAT:
+		cly_cmd_talk(command, "no ongoing edition");
+		return 0;
+
+	case CLY_CLEAN_EDIT_STAT:
+		cly_assert(context->cand_sess);
+		cly_cmd_talk(command, "no edition to discard");
+		return 0;
+
+	case CLY_DIRTY_EDIT_STAT:
+		return cly_discard_cand_dstore(context, command);
+
+	default:
+		cly_assert(0);
+	}
+}
+
+int
+cly_end_edit(struct cly_context * context, const struct cly_cmd * command)
+{
+	cly_assert_context(context);
+
+	switch (context->edit) {
+	case CLY_NONE_EDIT_STAT:
+		cly_cmd_talk(command, "no ongoing edition");
+		return 0;
+
+	case CLY_CLEAN_EDIT_STAT:
+	case CLY_DIRTY_EDIT_STAT:
+		return cly_close_cand_dstore(context, command);
+
+	default:
+		cly_assert(0);
+	}
 }
 
 static int
@@ -234,10 +479,11 @@ cly_init_context(struct cly_context * context, const char * const * style)
 		goto disconnect;
 	}
 
-	context->cand_sess = NULL;
-
 	err = srepo_acquire_context(context->oper_sess, &context->lyctx);
 	cly_assert(!err);
+
+	context->edit = CLY_NONE_EDIT_STAT;
+	context->cand_sess = NULL;
 
 	err = ly_out_new_file(stdout, &context->lyout);
 	if (err != LY_SUCCESS) {
@@ -283,8 +529,10 @@ cly_fini_context(struct cly_context * context)
 	cly_assert_context(context);
 
 	cly_release_workq(context);
-	if (context->cand_sess) {
+	if (context->edit != CLY_NONE_EDIT_STAT) {
+		cly_assert(context->cand_sess);
 		srepo_discard_changes(context->cand_sess);
+		srepo_copy_config(context->cand_sess, NULL, SR_DS_RUNNING);
 		srepo_session_stop(context->cand_sess);
 	}
 	cly_dir_walk_safe(&context->root, cly_visitn_destroy_dir, NULL);
@@ -408,7 +656,7 @@ main(int argc, const char * const argv[])
 			/* Cannot run in interactive mode... */
 			goto fini;
 
-		ret = cly_shell_init(true, " \t;\n", cly_complete, &ctx);
+		ret = cly_shell_init(true, " \t;\n", '>', cly_complete, &ctx);
 		if (ret || cly_terminated)
 			goto fini_shell;
 

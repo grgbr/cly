@@ -22,7 +22,7 @@ cly_edit_complete_args(const struct cly_cmd * command,
 	cly_assert(!argc || argv);
 	cly_match_assert(matches);
 
-	if (*cly_cand_session(context))
+	if (cly_edit_ison(context))
 		cly_cmd_complete_args(command,
 		                      directory,
 		                      context,
@@ -46,29 +46,11 @@ struct cly_edit_work {
 };
 
 static int
-cly_edit_exec_work(struct cly_work *    work, struct cly_context * context)
+cly_edit_exec_work(struct cly_work * work, struct cly_context * context)
 {
-	sr_error_t                   err;
 	const struct cly_edit_work * wk = (struct cly_edit_work *)work;
-	sr_session_ctx_t **          sess = cly_cand_session(context);
 
-	if (*sess) {
-		cly_cmd_talk(wk->cmd, "edition already ongoing");
-		return 0;
-	}
-
-#warning sr_lock() candidate store
-	err = srepo_session_start(context->conn, SR_DS_CANDIDATE, sess);
-	if (err == SR_ERR_OK) {
-		cly_info("entered edition mode");
-		return 0;
-	}
-
-	cly_cmd_talk(wk->cmd,
-	             "cannot enter edition mode: %s",
-	             sr_strerror(err));
-
-	return -EPERM;
+	return cly_begin_edit(context, wk->cmd);
 }
 
 static const struct cly_work_ops cly_edit_work_ops = {

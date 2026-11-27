@@ -144,11 +144,11 @@ cly_show_exec_config_work(struct cly_work * work, struct cly_context * context)
 		break;
 
 	case CLY_EDIT_DATA_SRC:
-		sess = *cly_cand_session(context);
-		if (!sess) {
+		if (!cly_edit_ison(context)) {
 			cly_cmd_talk(&cmd->super, "no ongoing edition");
 			return -EPERM;
 		}
+		sess = cly_cand_session(context);
 		break;
 
 	case CLY_DATA_SRC_NR:

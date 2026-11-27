@@ -17,23 +17,8 @@ static int
 cly_exit_exec_work(struct cly_work * work, struct cly_context * context)
 {
 	const struct cly_exit_work * wk = (struct cly_exit_work *)work;
-	sr_session_ctx_t **          sess = cly_cand_session(context);
-	sr_error_t                   err;
 
-	if (!*sess) {
-		cly_cmd_talk(wk->cmd, "no ongoing edition");
-		return 0;
-	}
-
-	cly_assert(!srepo_has_changes(*sess));
-	err = srepo_session_stop(*sess);
-	if (err != SR_ERR_OK)
-		cly_warn("cannot stop edition session: %s", sr_strerror(err));
-
-	cly_info("exited edition mode");
-	*sess = NULL;
-
-	return 0;
+	return cly_end_edit(context, wk->cmd);
 }
 
 static const struct cly_work_ops cly_exit_work_ops = {
@@ -43,10 +28,10 @@ static const struct cly_work_ops cly_exit_work_ops = {
 
 static int
 cly_exit_parse_cmd(const struct cly_cmd * command,
-                     const struct cly_dir * directory __unused,
-                     struct cly_context *   context,
-                     int                    argc __unused,
-                     const char * const     argv[] __unused)
+                   const struct cly_dir * directory __unused,
+                   struct cly_context *   context,
+                   int                    argc __unused,
+                   const char * const     argv[] __unused)
 {
 	cly_cmd_assert(command);
 	cly_dir_assert(directory);

@@ -17,24 +17,8 @@ static int
 cly_disc_exec_work(struct cly_work * work, struct cly_context * context)
 {
 	const struct cly_disc_work * wk = (struct cly_disc_work *)work;
-	sr_session_ctx_t *           sess = *cly_cand_session(context);
-	sr_error_t                   err;
 
-	if (!sess) {
-		cly_cmd_talk(wk->cmd, "no ongoing edition");
-		return 0;
-	}
-
-	cly_assert(!srepo_has_changes(sess));
-	err = srepo_copy_config(sess, NULL, SR_DS_RUNNING);
-	if (err != SR_ERR_OK) {
-		cly_cmd_talk(wk->cmd,
-		             "cannot discard editions: %s",
-		             sr_strerror(err));
-		return -EPERM;
-	}
-
-	return 0;
+	return cly_discard_edit(context, wk->cmd);
 }
 
 static const struct cly_work_ops cly_disc_work_ops = {
