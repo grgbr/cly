@@ -594,7 +594,7 @@ _cly_arg_complete_kword_parm(const struct cly_arg_kword_parm * parameter,
 	cly_arg_assert_kword_parm(parameter);
 	cly_match_assert(matches);
 
-	if (cly_arg_complete_parm_name((const struct cly_arg_parm *) parameter,
+	if (cly_arg_complete_parm_name((const struct cly_arg_parm *)parameter,
 	                               word,
 	                               length,
 	                               matches))

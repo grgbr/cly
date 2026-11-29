@@ -27,8 +27,6 @@ TODO
 
 #. pager support
 
-#. safe coloring
-
 #. command line options
 
    #. logging support

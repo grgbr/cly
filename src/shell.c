@@ -389,6 +389,14 @@ cly_shell_complete(const char * word, int begin, int end)
 
 	char ** match = NULL;
 
+	/*
+	 * Just to make sure that readline will not perform its default filename
+	 * completion even if we return no matches.
+	 * This should not be required since we disabled filename completion at
+	 * cly_shell_setup_compl() time but...
+	 */
+	rl_attempted_completion_over = 1;
+
 	/* Restore default completion matches display behavior. */
 	cly_the_shell.display_compl = cly_shell_display_match_list;
 
@@ -473,11 +481,26 @@ cly_shell_null_complete(const char * word __unused, int len __unused)
 
 static void
 cly_shell_setup_compl(struct cly_shell *           shell,
+                      const char *                 break_chars,
+                      bool                         color,
                       cly_shell_collect_compl_fn * complete)
 {
 	cly_assert(shell);
 
 	if (complete) {
+		rl_variable_bind("skip-completed-text", "on");
+
+		rl_variable_bind("mark-directories", "off");
+		rl_variable_bind("match-hidden-files", "off");
+		rl_completion_mark_symlink_dirs = 0;
+
+		rl_variable_bind("colored-completion-prefix",
+		                 color ? "on" : "off");
+		rl_variable_bind("colored-stats", "off");
+		rl_variable_bind("visible-stats", "off");
+
+		rl_completer_word_break_characters = break_chars;
+
 		/*
 		 * Install our own cly_shell_complete() completion function and
 		 * disable readline's default completion logic.
@@ -506,9 +529,9 @@ int
 cly_shell_init(bool                         history,
                const char *                 break_chars,
                char                         prompt_suff,
+               bool                         color,
                cly_shell_collect_compl_fn * complete,
                void *                       data)
-
 {
 	cly_assert(!break_chars || (break_chars[0] != '\0'));
 	cly_assert(isgraph(prompt_suff));
@@ -517,6 +540,14 @@ cly_shell_init(bool                         history,
 	size_t       len;
 	char *       host;
 	int          ret __unused;
+
+	/*
+	 * Make sure readline's configuration file is properly loaded and
+	 * initialized so that our further customizations do not got overriden
+	 * at first call to readline().
+	 */
+	if (rl_initialize())
+		goto err;
 
 	user = secure_getenv("USER");
 	if (!user)
@@ -545,8 +576,8 @@ cly_shell_init(bool                         history,
 	/* Setup the list of characters that signal a break between words. */
 	if (break_chars)
 		rl_basic_word_break_characters = break_chars;
-	
-	cly_shell_setup_compl(&cly_the_shell, complete);
+
+	cly_shell_setup_compl(&cly_the_shell, break_chars, color, complete);
 	cly_the_shell.data = data;
 
 	if (history)

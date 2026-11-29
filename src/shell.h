@@ -71,6 +71,7 @@ extern int
 cly_shell_init(bool                         history,
                const char *                 break_chars,
                char                         prompt_suff,
+               bool                         color,
                cly_shell_collect_compl_fn * complete,
                void *                       data);
 

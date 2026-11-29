@@ -1245,8 +1245,6 @@ _cly_dir_work_complete_arg(struct cly_context * context,
 	}
 	else
 		cly_dir_generate_matches(pdir, NULL, matches);
-
-	rl_filename_completion_desired = 1;
 }
 
 static void

@@ -13,6 +13,7 @@
 #include "quit.h"
 #include <utils/signal.h>
 #include <srutils/srepo/data.h>
+#include <term.h>
 
 /******************************************************************************
  * Utilities
@@ -39,6 +40,40 @@ cly_term_cols(const struct cly_context * context)
 	}
 	else
 		return 0;
+}
+
+/*
+ * Probe terminal for color support using low-level curses(3) API.
+ * See terminfo(3NCURSES) man page for more infos.
+ */
+static bool
+cly_term_has_colors(const struct cly_context * context)
+{
+	cly_assert_context(context);
+
+	if (context->isatty) {
+		int ret = -1;
+
+		if (setupterm(NULL, STDOUT_FILENO, &ret) || (ret != 1)) {
+			cly_warn("cannot setup terminal");
+			cly_talk("cannot setup terminal: "
+			         "color support disabled");
+			return false;
+		}
+
+		ret = tigetnum("colors");
+		cly_assert(ret >= -1);
+		del_curterm(cur_term);
+
+		if (ret <= 1) {
+			cly_info("terminal has no color support");
+			return false;
+		}
+
+		return true;
+	}
+	else
+		return false;
 }
 
 /******************************************************************************
@@ -490,7 +525,7 @@ cly_init_context(struct cly_context * context, const char * const * style)
 	cly_dir_init_root(&context->root);
 	context->cwd = &context->root;
 	context->isatty = !!isatty(STDOUT_FILENO);
-	context->colored = !!context->isatty;
+	context->colored = cly_term_has_colors(context);
 	context->style = context->colored ? style : NULL;
 	context->interact = false;
 
@@ -649,7 +684,12 @@ main(int argc, const char * const argv[])
 			/* Cannot run in interactive mode... */
 			goto fini;
 
-		ret = cly_shell_init(true, " \t;\n", '>', cly_complete, &ctx);
+		ret = cly_shell_init(true,
+		                     " \t;\n",
+		                     '>',
+		                     ctx.colored,
+		                     cly_complete,
+		                     &ctx);
 		if (ret || cly_terminated)
 			goto fini_shell;
 
