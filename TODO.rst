@@ -65,9 +65,13 @@ TODO
    #. gcc sanitization
 
 #. documentation
-   
+
 #. help support
-   
+
 #. UART window resize handling
+
+#. datastore locking
+
+#. rpc
 
 #. datastore locking

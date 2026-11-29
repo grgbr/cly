@@ -236,6 +236,14 @@ cly_build_handle_cont(struct cly_build_stat *  state,
 		if (ret)
 			return srepo_sys_error(ret);
 
+		/*
+		 * Create and attach a set configuration command to the
+		 * directory just created.
+		 */
+		ret = cly_set_make_cmd(dir, container, "set", builder->ctx);
+		if (ret)
+			return srepo_sys_error(ret);
+
 		cly_build_push(builder,
 		               cly_build_process_cont,
 		               dir);
@@ -324,8 +332,6 @@ cly_sch_node_type_str(const struct lysc_node * node)
 }
 
 #endif /* defined(CONFIG_CLY_DEBUG) */
-
-#warning TODO: complete set command support
 
 static int
 cly_build_process_cont(struct cly_build_stat *  state,
