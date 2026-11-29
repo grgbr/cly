@@ -179,6 +179,7 @@ cly_open_cand_dstore(struct cly_context *   context,
 	int        ret = -EPERM;
 
 #warning sr_lock() candidate store
+
 	err = srepo_session_start(context->conn,
 	                          SR_DS_CANDIDATE,
 	                          &context->cand_sess);
@@ -210,24 +211,12 @@ cly_close_cand_dstore(struct cly_context *   context,
                       const struct cly_cmd * command)
 {
 	cly_assert_context(context);
-	cly_assert(context->edit != CLY_NONE_EDIT_STAT);
+	cly_assert(context->edit == CLY_CLEAN_EDIT_STAT);
 	cly_assert(context->cand_sess);
 	cly_assert(!srepo_has_changes(context->cand_sess));
 	cly_cmd_assert(command);
 
 	sr_error_t err;
-
-#warning sr_unlock() candidate store
-
-	if (context->edit == CLY_DIRTY_EDIT_STAT) {
-		err = srepo_copy_config(context->cand_sess,
-		                        NULL,
-		                        SR_DS_RUNNING);
-		if (err != SR_ERR_OK) {
-			srepo_session_stop(context->cand_sess);
-			goto err;
-		}
-	}
 
 	err = srepo_session_stop(context->cand_sess);
 	if (err != SR_ERR_OK)
@@ -346,8 +335,12 @@ cly_end_edit(struct cly_context * context, const struct cly_cmd * command)
 		return 0;
 
 	case CLY_CLEAN_EDIT_STAT:
-	case CLY_DIRTY_EDIT_STAT:
 		return cly_close_cand_dstore(context, command);
+
+	case CLY_DIRTY_EDIT_STAT:
+		cly_cmd_talk(command,
+		             "cannot exit edition: uncommited changes left");
+		return -EPERM;
 
 	default:
 		cly_assert(0);
