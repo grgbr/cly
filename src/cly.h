@@ -165,6 +165,14 @@ cly_edit_ison(const struct cly_context * context)
 	return context->edit != CLY_NONE_EDIT_STAT;
 }
 
+static inline bool
+cly_edit_isdirty(const struct cly_context * context)
+{
+	cly_assert_context(context);
+
+	return context->edit == CLY_DIRTY_EDIT_STAT;
+}
+
 static inline sr_session_ctx_t *
 cly_oper_session(const struct cly_context * context)
 {

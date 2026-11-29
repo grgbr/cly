@@ -73,3 +73,6 @@ TODO
 #. rpc
 
 #. datastore locking
+
+#. ask wether to exit / quit when editon state is dirty (see get_y_or_n() in
+   <readline>/complete.c)

@@ -7,10 +7,23 @@
  * Terminate command line.
  ******************************************************************************/
 
+struct cly_quit_work {
+	const struct cly_work  super;
+	const struct cly_cmd * cmd;
+};
+
 static int
-cly_quit_exec_work(struct cly_work *    work __unused,
-                   struct cly_context * context __unused)
+cly_quit_exec_work(struct cly_work * work, struct cly_context * context)
 {
+	cly_assert_work(work);
+	cly_assert(((const struct cly_quit_work *)work)->cmd);
+
+	if (cly_edit_isdirty(context)) {
+		cly_cmd_talk(((const struct cly_quit_work *)work)->cmd,
+		             "cannot quit: uncommited changes left");
+		return -EPERM;
+	}
+
 	/*
 	 * We might use cly_shell_shutdown() but we don't want to depend on the
 	 * shell since we might be called from the command line directly...
@@ -35,13 +48,15 @@ cly_quit_parse_cmd(const struct cly_cmd * command,
 	cly_assert_context(context);
 	cly_assert(argv);
 
-	struct cly_work * wk;
-	int               ret;
+	struct cly_quit_work * wk;
+	int                    ret;
 
 	/* Cannot fail. */
-	wk = cly_create_work(sizeof(*wk), &cly_quit_work_ops);
+	wk = (struct cly_quit_work *)
+	     cly_create_work(sizeof(*wk), &cly_quit_work_ops);
+	wk->cmd = command;
 
-	ret = cly_sched_work(context, wk);
+	ret = cly_sched_work(context, (struct cly_work *)wk);
 	if (ret) {
 		cly_cmd_talk(command, "cannot schedule work.");
 		goto destroy;
@@ -50,7 +65,7 @@ cly_quit_parse_cmd(const struct cly_cmd * command,
 	return 0;
 
 destroy:
-	cly_destroy_work(wk);
+	cly_destroy_work((struct cly_work *)wk);
 
 	return ret;
 }

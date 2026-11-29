@@ -559,6 +559,9 @@ cly_fini_context(struct cly_context * context)
 	cly_release_workq(context);
 	if (context->edit != CLY_NONE_EDIT_STAT) {
 		cly_assert(context->cand_sess);
+
+		if (context->edit == CLY_DIRTY_EDIT_STAT)
+			cly_talk("uncommited changes left: discarding..");
 		srepo_discard_changes(context->cand_sess);
 		srepo_copy_config(context->cand_sess, NULL, SR_DS_RUNNING);
 		srepo_session_stop(context->cand_sess);
@@ -694,7 +697,7 @@ main(int argc, const char * const argv[])
 			goto fini_shell;
 
 		ctx.interact = true;
-		while (ret != -ESHUTDOWN) {
+		while (true) {
 			struct cly_expr_blk eblk = CLY_EXPR_BLK_INIT(eblk);
 
 			ret = cly_shell_read_expr(&eblk);
@@ -708,6 +711,14 @@ main(int argc, const char * const argv[])
 
 			/* Release expression block resources. */
 			cly_expr_blk_fini(&eblk);
+
+			if (ret == -ESHUTDOWN) {
+				if (ctx.edit != CLY_DIRTY_EDIT_STAT)
+					break;
+
+				cly_talk("cannot quit: "
+				         "uncommited changes left");
+			}
 		}
 
 fini_shell:
@@ -732,7 +743,7 @@ fini_shell:
 		cly_expr_blk_fini(&eblk);
 	}
 
-	if (ret == -ESHUTDOWN)
+	if ((ret == -ESHUTDOWN) && (ctx.edit != CLY_DIRTY_EDIT_STAT))
 		ret = 0;
 
 fini:
