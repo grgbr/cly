@@ -282,6 +282,8 @@ cly_expr_blk_parse_line(struct cly_expr_blk * block, char * line)
 
 	char * ln = line;
 
+	block->line = line;
+
 	do {
 		char *            str;
 		struct cly_expr * expr;
@@ -309,8 +311,6 @@ cly_expr_blk_parse_line(struct cly_expr_blk * block, char * line)
 
 	if (!block->cnt)
 		return -ENODATA;
-
-	block->line = line;
 
 	return 0;
 }

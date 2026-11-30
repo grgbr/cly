@@ -87,6 +87,10 @@ struct cly_expr_blk {
 	     (_expr) && (_tmp = (_expr)->next, 1); \
 	     _expr = (_tmp))
 
+/*
+ * Note this takes ownership of `line' in all cases. `line' will be free(3)'ed
+ * at cly_expr_blk_fini() time.
+ */
 extern int
 cly_expr_blk_parse_line(struct cly_expr_blk * block, char * line);
 

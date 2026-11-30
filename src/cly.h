@@ -9,7 +9,7 @@
 #include <sysrepo.h>
 
 /******************************************************************************
- * CLI style handling.
+ * Cly style handling.
  ******************************************************************************/
 
 #define CLY_RESET_COLOR        "\033[0m"
@@ -65,7 +65,7 @@ cly_style_get_color(const char * const * style, enum cly_style_kind kind)
 }
 
 /******************************************************************************
- * Global CLI context
+ * Global Cly context
  ******************************************************************************/
 
 /*
@@ -99,7 +99,6 @@ struct cly_context {
 	bool                   isatty;
 	bool                   colored;
 	const char * const *   style;
-	bool                   interact;
 };
 
 #define cly_assert_context(_ctx) \
@@ -118,14 +117,6 @@ cly_term_cols(const struct cly_context * context)
 	__cly_nonull(1) __warn_result;
 
 static inline bool
-cly_isatty(const struct cly_context * context)
-{
-	cly_assert_context(context);
-
-	return context->isatty;
-}
-
-static inline bool
 cly_has_colors(const struct cly_context * context)
 {
 	cly_assert_context(context);
@@ -139,14 +130,6 @@ cly_get_style(const struct cly_context * context)
 	cly_assert_context(context);
 
 	return context->style;
-}
-
-static inline bool
-cly_isinteractive(const struct cly_context * context)
-{
-	cly_assert_context(context);
-
-	return context->interact;
 }
 
 static inline const struct cly_dir *

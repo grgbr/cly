@@ -14,6 +14,8 @@
 #include <utils/signal.h>
 #include <srutils/srepo/data.h>
 #include <term.h>
+#include <getopt.h>
+#include <sysexits.h>
 
 /******************************************************************************
  * Utilities
@@ -122,7 +124,7 @@ cly_chdir(struct cly_context * context, const struct cly_dir * directory)
 	cly_assert_context(context);
 	cly_dir_assert(directory);
 
-	if (context->interact) {
+	if (cly_isinteract) {
 		char *  path;
 		ssize_t len __unused;
 
@@ -165,7 +167,7 @@ cly_commit_cand_dstore(struct cly_context *   context,
 	srepo_switch_dstore(context->cand_sess, SR_DS_CANDIDATE);
 	if (err == SR_ERR_OK) {
 		context->edit = CLY_CLEAN_EDIT_STAT;
-		if (context->interact)
+		if (cly_isinteract)
 			cly_shell_update_prompt_suffix('$');
 		return 0;
 	}
@@ -191,7 +193,7 @@ cly_discard_cand_dstore(struct cly_context *   context,
 	err = srepo_copy_config(context->cand_sess, NULL, SR_DS_RUNNING);
 	if (err == SR_ERR_OK) {
 		context->edit = CLY_CLEAN_EDIT_STAT;
-		if (context->interact)
+		if (cly_isinteract)
 			cly_shell_update_prompt_suffix('$');
 		return 0;
 	}
@@ -225,7 +227,7 @@ cly_open_cand_dstore(struct cly_context *   context,
 	if (err == SR_ERR_OK) {
 		context->edit = CLY_CLEAN_EDIT_STAT;
 		cly_info("entered edition");
-		if (context->interact)
+		if (cly_isinteract)
 			cly_shell_update_prompt_suffix('$');
 		return 0;
 	}
@@ -258,7 +260,7 @@ cly_close_cand_dstore(struct cly_context *   context,
 		goto err;
 
 	context->edit = CLY_NONE_EDIT_STAT;
-	if (context->interact)
+	if (cly_isinteract)
 		cly_shell_update_prompt_suffix('>');
 
 	cly_info("exited edition");
@@ -299,7 +301,7 @@ cly_alter_edit(struct cly_context * context)
 	case CLY_CLEAN_EDIT_STAT:
 		cly_assert(context->cand_sess);
 		context->edit = CLY_DIRTY_EDIT_STAT;
-		if (context->interact)
+		if (cly_isinteract)
 			cly_shell_update_prompt_suffix('#');
 		return;
 
@@ -464,12 +466,14 @@ cly_complete(struct cly_match * matches,
 }
 
 static int
-cly_init_context(struct cly_context * context, const char * const * style)
+cly_init_context(struct cly_context * context,
+                 bool                 isatty,
+                 const char * const * style)
 {
 	cly_assert(context);
 	cly_assert(style);
 
-	int err;
+	int  err;
 
 	cly_init_log(CONFIG_CLY_LOG_SEVERITY_VALUE);
 
@@ -485,25 +489,25 @@ cly_init_context(struct cly_context * context, const char * const * style)
 	                         1,
 	                         NULL);
 	if (err != SR_ERR_OK) {
-		cly_talk("cannot setup repo context options: %s",
-		         sr_strerror(err));
-		return err;
+		cly_early_talk("cannot setup repo context options: %s",
+		               sr_strerror(err));
+		goto fini_log;
 	}
 #endif /* defined(CONFIG_CLY_DEBUG) */
 
 	err = srepo_connect(&context->conn);
 	if (err != SR_ERR_OK) {
-		cly_talk("cannot open repo connection: %s",
-		         sr_strerror(err));
-		return err;
+		cly_early_talk("cannot open repo connection: %s",
+		               sr_strerror(err));
+		goto fini_log;
 	}
 
 	err = srepo_session_start(context->conn,
 	                          SR_DS_OPERATIONAL,
 	                          &context->oper_sess);
 	if (err != SR_ERR_OK) {
-		cly_talk("cannot start repo session: %s",
-		         sr_strerror(err));
+		cly_early_talk("cannot start repo session: %s",
+		               sr_strerror(err));
 		goto disconnect;
 	}
 
@@ -515,8 +519,8 @@ cly_init_context(struct cly_context * context, const char * const * style)
 
 	err = ly_out_new_file(stdout, &context->lyout);
 	if (err != LY_SUCCESS) {
-		cly_talk("cannot open yang output printer: %s",
-		         ly_strerr(err));
+		cly_early_talk("cannot open yang output printer: %s",
+		               ly_strerr(err));
 		err = SR_ERR_LY;
 		goto release;
 	}
@@ -524,10 +528,9 @@ cly_init_context(struct cly_context * context, const char * const * style)
 	context->wkcnt = 0;
 	cly_dir_init_root(&context->root);
 	context->cwd = &context->root;
-	context->isatty = !!isatty(STDOUT_FILENO);
+	context->isatty = isatty;
 	context->colored = cly_term_has_colors(context);
 	context->style = context->colored ? style : NULL;
-	context->interact = false;
 
 	return SR_ERR_OK;
 
@@ -536,6 +539,8 @@ release:
 	srepo_session_stop(context->oper_sess);
 disconnect:
 	srepo_disconnect(context->conn);
+fini_log:
+	cly_fini_log();
 
 	return err;
 }
@@ -624,13 +629,23 @@ cly_setup_sigs(void)
 }
 
 static int
-cly_init(struct cly_context * context)
+cly_init(struct cly_context * context, bool interactive)
 {
 	cly_assert(context);
 
-	int ret;
+	int  ret;
+	bool tty;
 
-	ret = cly_init_context(context, cly_the_style);
+	tty = !!isatty(STDOUT_FILENO);
+	if (interactive && !tty) {
+		/* Cannot run in interactive mode... */
+		cly_early_talk("cannot run in interactive mode: not a tty");
+		return -ENOTTY;
+	}
+
+	cly_isinteract = interactive;
+
+	ret = cly_init_context(context, tty, cly_the_style);
 	if (ret)
 		return ret;
 
@@ -664,29 +679,168 @@ cly_fini(struct cly_context * context)
 	cly_fini_context(context);
 }
 
-int
-main(int argc, const char * const argv[])
-{
-	struct cly_context ctx;
-	int                ret;
+enum cly_mode_setting {
+	CLY_INTERACT_MODE_SET = 0,
+	CLY_CMD_MODE_SET,
+	CLY_HELP_MODE_SET,
+	CLY_MODE_SET_NR,
+};
 
-	if ((argc < 1) || (argc > 2)) {
-		cly_talk("invalid number of arguments");
-		ret = -EINVAL;
-		goto out;
+struct cly_settings {
+	enum cly_mode_setting mode;
+	const char *          cmd;
+};
+
+#define CLY_USAGE_MSG \
+"Usage: %1$s [-h] [-i] [-c COMMAND]\n" \
+"Try `%1$s -h' for more information."
+
+static int
+cly_usage(const char * format, ...)
+{
+	cly_assert(format);
+	cly_assert(format[0]);
+
+	va_list args;
+
+	fprintf(stderr, "%s: ", program_invocation_short_name);
+
+	va_start(args, format);
+	vfprintf(stderr, format, args);
+	va_end(args);
+
+	fprintf(stderr,
+	        ".\n\n" CLY_USAGE_MSG "\n",
+	        program_invocation_short_name);
+
+	return EX_USAGE;
+}
+
+#define CLY_HELP_MSG \
+"Usage:\n" \
+"Command line interface for Yang based data models.\n\n" \
+"%1$s -i|--interactive      -- Run in interactive mode\n" \
+"%1$s -c|--command COMMANDS -- Run command given as COMMAND argument\n" \
+"%1$s -h|--help             -- This help message\n" \
+"\n" \
+"Where COMMANDS is a valid command string."
+
+static void
+cly_help(void)
+{
+	fprintf(stdout, CLY_HELP_MSG "\n", program_invocation_short_name);
+}
+
+static int
+cly_parse_cmdln(struct cly_settings * settings,
+                int                   argc,
+                char * const          argv[])
+{
+	settings->mode = CLY_MODE_SET_NR;
+	settings->cmd = NULL;
+
+	while (true) {
+		int                        ret;
+		static const struct option opts[] = {
+			{ "interactive", no_argument, NULL, 'i' },
+			{ "command",     no_argument, NULL, 'c' },
+			{ "help",        no_argument, NULL, 'h' },
+			{ NULL,       0,              NULL,  0 }
+		};
+
+		ret = getopt_long(argc, argv, ":ich", opts, NULL);
+		if (ret < 0)
+			/* End of command line option parsing. */
+			break;
+
+		switch (ret) {
+		case 'i':
+			if (settings->mode == CLY_MODE_SET_NR)
+				settings->mode = CLY_INTERACT_MODE_SET;
+			else if (settings->mode != CLY_HELP_MODE_SET)
+				goto excl;
+			break;
+
+		case 'c':
+			if (settings->mode == CLY_MODE_SET_NR)
+				settings->mode = CLY_CMD_MODE_SET;
+			else if (settings->mode != CLY_HELP_MODE_SET)
+				goto excl;
+			break;
+
+		case 'h':
+			settings->mode = CLY_HELP_MODE_SET;
+			break;
+
+		case ':':
+			return cly_usage("option '%s' requires an argument",
+			                 argv[optind - 1]);
+
+		case '?':
+			return cly_usage("unrecognized option '%s'",
+			                 argv[optind - 1]);
+
+		default:
+			return cly_usage("unexpected option parsing error");
+		}
+	}
+
+	cly_assert(argc >= optind);
+
+	if ((argc - optind) > 1)
+		goto excess;
+
+	if ((settings->mode == CLY_INTERACT_MODE_SET) ||
+	    (settings->mode == CLY_HELP_MODE_SET)) {
+		if (argc - optind)
+			goto excess;
+		return EX_OK;
+	}
+	else if (settings->mode == CLY_MODE_SET_NR) {
+		if (argc - optind)
+			goto excess;
+		settings->mode = CLY_INTERACT_MODE_SET;
+		return EX_OK;
+	}
+
+	/* Mode is set to CLY_CMD_MODE_SET. */
+	if (((argc - optind) != 1) || (argv[optind][0] == '\0'))
+		return cly_usage("missing command argument");
+
+	settings->cmd = argv[optind];
+
+	return EX_OK;
+
+excl:
+	return cly_usage("`-i|--interactive' and `-c|--command' "
+	                 "options are mutually exclusive");
+excess:
+	return cly_usage("too many arguments");
+}
+
+int
+main(int argc, char * const argv[])
+{
+	struct cly_settings sets;
+	struct cly_context  ctx;
+	int                 ret;
+
+	ret = cly_parse_cmdln(&sets, argc, argv);
+	if (ret)
+		return ret;
+
+	if (sets.mode == CLY_HELP_MODE_SET) {
+		cly_help();
+		return EXIT_SUCCESS;
 	}
 
 	cly_setup_sigs();
 
-	ret = cly_init(&ctx);
+	ret = cly_init(&ctx, sets.mode == CLY_INTERACT_MODE_SET);
 	if (ret)
 		goto out;
 
-	if (argc == 1) {
-		if (!ctx.isatty)
-			/* Cannot run in interactive mode... */
-			goto fini;
-
+	if (sets.mode == CLY_INTERACT_MODE_SET) {
 		ret = cly_shell_init(true,
 		                     " \t;\n",
 		                     '>',
@@ -696,7 +850,6 @@ main(int argc, const char * const argv[])
 		if (ret || cly_terminated)
 			goto fini_shell;
 
-		ctx.interact = true;
 		while (true) {
 			struct cly_expr_blk eblk = CLY_EXPR_BLK_INIT(eblk);
 
@@ -724,16 +877,21 @@ main(int argc, const char * const argv[])
 fini_shell:
 		cly_shell_fini();
 	}
-	else /* if (argc == 2) */ {
+	else {
+		cly_assert(sets.mode == CLY_CMD_MODE_SET);
+		cly_assert(sets.cmd);
+
 		struct cly_expr_blk eblk = CLY_EXPR_BLK_INIT(eblk);
 
 		if (cly_terminated)
 			goto fini;
 
-		ret = cly_expr_blk_parse_line(&eblk, cly_strdup(argv[1]));
+		ret = cly_expr_blk_parse_line(&eblk, cly_strdup(sets.cmd));
 		cly_assert(ret <= 0);
 		if (!ret) {
-			/* General expression syntax ok. */
+			/*
+			 * General expression syntax ok.
+			 */
 			ret = cly_parse_expr_blk(&ctx, &eblk);
 			if (!ret)
 				ret = cly_exec_workq(&ctx);

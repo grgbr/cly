@@ -52,11 +52,25 @@
 
 #endif /* defined(CONFIG_CLY_ASSERT) */
 
-#define cly_talk(_format, ...) \
-	fprintf(stderr, \
-	        "%s: " _format ".\n", \
-	        program_invocation_short_name, \
-	        ## __VA_ARGS__)
+#define _cly_talk_with_nopref(_fmt, ...) \
+	(void)fprintf(stderr, \
+	              _fmt ".\n", \
+	              ## __VA_ARGS__)
+
+#define _cly_talk_with_pref(_fmt, ...) \
+	(void)fprintf(stderr, \
+	              "%s: " _fmt ".\n", \
+	              program_invocation_short_name, \
+	              ## __VA_ARGS__)
+
+#define cly_early_talk(_fmt, ...) \
+	_cly_talk_with_pref(_fmt, ## __VA_ARGS__)
+
+extern bool cly_isinteract;
+
+#define cly_talk(_fmt, ...) \
+	(cly_isinteract ? _cly_talk_with_nopref(_fmt, ## __VA_ARGS__) \
+	                : _cly_talk_with_pref(_fmt, ## __VA_ARGS__))
 
 extern void
 cly_init_log(enum elog_severity severity);

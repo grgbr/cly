@@ -1,5 +1,7 @@
 #include "common.h"
 
+bool cly_isinteract = false;
+
 #if defined(CONFIG_CLY_LOG)
 
 struct elog_stdio cly_logger;

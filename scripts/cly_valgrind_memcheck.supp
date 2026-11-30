@@ -41,3 +41,34 @@
    fun:read_history_range
    ...
 }
+
+{
+   supress-_nc_setupterm-reachable-memleak
+   Memcheck:Leak
+   match-leak-kinds: reachable
+   fun:malloc
+   ...
+   fun:_nc_setupterm
+   ...
+}
+
+{
+   supress-_nc_first_db-reachable-memleak
+   Memcheck:Leak
+   match-leak-kinds: reachable
+   fun:calloc
+   fun:_nc_first_db
+   ...
+   fun:_nc_setupterm
+   ...
+}
+
+{
+   supress-tigetnum_sp-reachable-memleak
+   Memcheck:Leak
+   match-leak-kinds: reachable
+   fun:calloc
+   ...
+   fun:tigetnum_sp
+   ...
+}
