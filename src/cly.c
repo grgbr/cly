@@ -226,7 +226,6 @@ cly_open_cand_dstore(struct cly_context *   context,
 	err = srepo_copy_config(context->cand_sess, NULL, SR_DS_RUNNING);
 	if (err == SR_ERR_OK) {
 		context->edit = CLY_CLEAN_EDIT_STAT;
-		cly_info("entered edition");
 		if (cly_isinteract)
 			cly_shell_update_prompt_suffix('$');
 		return 0;
@@ -263,8 +262,6 @@ cly_close_cand_dstore(struct cly_context *   context,
 	if (cly_isinteract)
 		cly_shell_update_prompt_suffix('>');
 
-	cly_info("exited edition");
-
 	return 0;
 
 err:
@@ -289,6 +286,7 @@ cly_begin_edit(struct cly_context * context, const struct cly_cmd * command)
 
 	default:
 		cly_assert(0);
+		return -ENOTSUP;
 	}
 }
 
@@ -335,6 +333,7 @@ cly_commit_edit(struct cly_context * context, const struct cly_cmd * command)
 
 	default:
 		cly_assert(0);
+		return -ENOTSUP;
 	}
 }
 
@@ -358,6 +357,7 @@ cly_discard_edit(struct cly_context * context, const struct cly_cmd * command)
 
 	default:
 		cly_assert(0);
+		return -ENOTSUP;
 	}
 }
 
@@ -381,6 +381,7 @@ cly_end_edit(struct cly_context * context, const struct cly_cmd * command)
 
 	default:
 		cly_assert(0);
+		return -ENOTSUP;
 	}
 }
 
@@ -468,14 +469,13 @@ cly_complete(struct cly_match * matches,
 static int
 cly_init_context(struct cly_context * context,
                  bool                 isatty,
+                 bool                 color,
                  const char * const * style)
 {
 	cly_assert(context);
 	cly_assert(style);
 
-	int  err;
-
-	cly_init_log(CONFIG_CLY_LOG_SEVERITY_VALUE);
+	int err;
 
 #if defined(CONFIG_CLY_DEBUG)
 	/*
@@ -491,7 +491,7 @@ cly_init_context(struct cly_context * context,
 	if (err != SR_ERR_OK) {
 		cly_early_talk("cannot setup repo context options: %s",
 		               sr_strerror(err));
-		goto fini_log;
+		return err;
 	}
 #endif /* defined(CONFIG_CLY_DEBUG) */
 
@@ -499,7 +499,7 @@ cly_init_context(struct cly_context * context,
 	if (err != SR_ERR_OK) {
 		cly_early_talk("cannot open repo connection: %s",
 		               sr_strerror(err));
-		goto fini_log;
+		return err;
 	}
 
 	err = srepo_session_start(context->conn,
@@ -529,7 +529,7 @@ cly_init_context(struct cly_context * context,
 	cly_dir_init_root(&context->root);
 	context->cwd = &context->root;
 	context->isatty = isatty;
-	context->colored = cly_term_has_colors(context);
+	context->colored = color ? cly_term_has_colors(context) : false;
 	context->style = context->colored ? style : NULL;
 
 	return SR_ERR_OK;
@@ -539,8 +539,6 @@ release:
 	srepo_session_stop(context->oper_sess);
 disconnect:
 	srepo_disconnect(context->conn);
-fini_log:
-	cly_fini_log();
 
 	return err;
 }
@@ -629,9 +627,13 @@ cly_setup_sigs(void)
 }
 
 static int
-cly_init(struct cly_context * context, bool interactive)
+cly_init(struct cly_context *           context,
+         bool                           interactive,
+         bool                           color,
+         const struct elog_stdio_conf * logging)
 {
 	cly_assert(context);
+	cly_assert(logging);
 
 	int  ret;
 	bool tty;
@@ -644,10 +646,11 @@ cly_init(struct cly_context * context, bool interactive)
 	}
 
 	cly_isinteract = interactive;
+	cly_init_log(logging);
 
-	ret = cly_init_context(context, tty, cly_the_style);
+	ret = cly_init_context(context, tty, color, cly_the_style);
 	if (ret)
-		return ret;
+		goto fini_log;
 
 	cly_list_build_cmd(&context->root);
 	cly_chdir_build_cmd(&context->root);
@@ -663,12 +666,14 @@ cly_init(struct cly_context * context, bool interactive)
 
 	ret = cly_build_from_schema(context);
 	if (ret)
-		goto fini;
+		goto fini_ctx;
 
 	return 0;
 
-fini:
+fini_ctx:
 	cly_fini_context(context);
+fini_log:
+	cly_fini_log();
 
 	return ret;
 }
@@ -677,6 +682,7 @@ static void
 cly_fini(struct cly_context * context)
 {
 	cly_fini_context(context);
+	cly_fini_log();
 }
 
 enum cly_mode_setting {
@@ -687,15 +693,23 @@ enum cly_mode_setting {
 };
 
 struct cly_settings {
-	enum cly_mode_setting mode;
-	const char *          cmd;
+	struct elog_stdio_conf log;
+	enum cly_mode_setting  mode;
+	bool                   color;
+	const char *           cmd;
 };
 
+#if defined(CONFIG_CLY_LOG)
+#define CLY_LOGLVL_USAGE " [-l <SEVERITY>]"
+#else  /* !defined(CONFIG_CLY_LOG) */
+#define CLY_LOGLVL_USAGE ""
+#endif /* defined(CONFIG_CLY_LOG) */
+
 #define CLY_USAGE_MSG \
-"Usage: %1$s [-h] [-i] [-c COMMAND]\n" \
+"Usage: %1$s [-h]" CLY_LOGLVL_USAGE " [-i|-c <COMMANDS>]\n" \
 "Try `%1$s -h' for more information."
 
-static int
+static void
 cly_usage(const char * format, ...)
 {
 	cly_assert(format);
@@ -712,18 +726,48 @@ cly_usage(const char * format, ...)
 	fprintf(stderr,
 	        ".\n\n" CLY_USAGE_MSG "\n",
 	        program_invocation_short_name);
-
-	return EX_USAGE;
 }
+
+#if defined(CONFIG_CLY_DEBUG)
+
+#define CLY_SEVERITY_DEBUG_HELP "|debug"
+
+#else  /* !defined(CONFIG_CLY_DEBUG) */
+
+#define CLY_SEVERITY_DEBUG_HELP
+
+#endif /* defined(CONFIG_CLY_DEBUG) */
+
+#if defined(CONFIG_CLY_LOG)
+
+#define CLY_LOGLVL_OPT_HELP \
+"    -l|--log-level[=]<SEVERITY> -- log message with severity <= SEVERITY\n"
+
+#define CLY_SEVERITY_OPT_HELP \
+"Where:\n" \
+"    SEVERITY := emerg|alert|crit|err|warn|notice|info" \
+CLY_SEVERITY_DEBUG_HELP "\n"
+
+#else  /* !(defined(CONFIG_CLY_LOG) */
+
+#define CLY_LOGLVL_OPT_HELP   ""
+#define CLY_SEVERITY_OPT_HELP ""
+
+#endif /* defined(CONFIG_CLY_LOG) */
 
 #define CLY_HELP_MSG \
 "Usage:\n" \
 "Command line interface for Yang based data models.\n\n" \
-"%1$s -i|--interactive      -- Run in interactive mode\n" \
-"%1$s -c|--command COMMANDS -- Run command given as COMMAND argument\n" \
-"%1$s -h|--help             -- This help message\n" \
+"%1$s [OPTIONS] [-i|--interactive]      -- run in interactive mode\n" \
+"%1$s [OPTIONS] -c|--command <COMMANDS> -- run commands given as COMMANDS argument\n" \
+"%1$s -h|--help                         -- this help message\n" \
 "\n" \
-"Where COMMANDS is a valid command string."
+"With OPTIONS:\n" \
+"    -n|--no-color               -- disable terminal coloring\n" \
+CLY_LOGLVL_OPT_HELP \
+CLY_SEVERITY_OPT_HELP \
+"With:\n" \
+"    COMMANDS -- a valid command string."
 
 static void
 cly_help(void)
@@ -736,31 +780,38 @@ cly_parse_cmdln(struct cly_settings * settings,
                 int                   argc,
                 char * const          argv[])
 {
+#if defined(CONFIG_CLY_LOG)
+	struct elog_parse                   ctx;
+	static const struct elog_stdio_conf dflt = {
+		.super.severity = CONFIG_CLY_LOG_SEVERITY_VALUE,
+		.format         = ELOG_SEVERITY_FMT
+	};
+
+	elog_init_stdio_parse(&ctx, &settings->log, &dflt);
+#endif /* defined(CONFIG_CLY_LOG) */
+
 	settings->mode = CLY_MODE_SET_NR;
+	settings->color = true;
 	settings->cmd = NULL;
 
 	while (true) {
 		int                        ret;
 		static const struct option opts[] = {
-			{ "interactive", no_argument, NULL, 'i' },
-			{ "command",     no_argument, NULL, 'c' },
-			{ "help",        no_argument, NULL, 'h' },
-			{ NULL,       0,              NULL,  0 }
+			{ "command",     no_argument,       NULL, 'c' },
+			{ "interactive", no_argument,       NULL, 'i' },
+#if defined(CONFIG_CLY_LOG)
+			{ "log-level",   required_argument, NULL, 'l' },
+#endif /* defined(CONFIG_CLY_LOG) */
+			{ "help",        no_argument,       NULL, 'h' },
+			{ NULL,       0,                    NULL,  0 }
 		};
 
-		ret = getopt_long(argc, argv, ":ich", opts, NULL);
+		ret = getopt_long(argc, argv, ":cil:nh", opts, NULL);
 		if (ret < 0)
 			/* End of command line option parsing. */
 			break;
 
 		switch (ret) {
-		case 'i':
-			if (settings->mode == CLY_MODE_SET_NR)
-				settings->mode = CLY_INTERACT_MODE_SET;
-			else if (settings->mode != CLY_HELP_MODE_SET)
-				goto excl;
-			break;
-
 		case 'c':
 			if (settings->mode == CLY_MODE_SET_NR)
 				settings->mode = CLY_CMD_MODE_SET;
@@ -768,54 +819,104 @@ cly_parse_cmdln(struct cly_settings * settings,
 				goto excl;
 			break;
 
+		case 'i':
+			if (settings->mode == CLY_MODE_SET_NR)
+				settings->mode = CLY_INTERACT_MODE_SET;
+			else if (settings->mode != CLY_HELP_MODE_SET)
+				goto excl;
+			break;
+
+#if defined(CONFIG_CLY_LOG)
+		case 'l':
+			ret = elog_parse_stdio_severity(&ctx,
+			                                &settings->log,
+			                                optarg);
+			if (ret) {
+				cly_usage("log-level %s", ctx.error);
+				goto err;
+			}
+			break;
+#endif /* defined(CONFIG_CLY_LOG) */
+
+		case 'n':
+			settings->color = false;
+			break;
+
 		case 'h':
 			settings->mode = CLY_HELP_MODE_SET;
 			break;
 
 		case ':':
-			return cly_usage("option '%s' requires an argument",
-			                 argv[optind - 1]);
+			cly_usage("option '%s' requires an argument",
+			          argv[optind - 1]);
+			goto err;
 
 		case '?':
-			return cly_usage("unrecognized option '%s'",
-			                 argv[optind - 1]);
+			cly_usage("unrecognized option '%s'", argv[optind - 1]);
+			goto err;
 
 		default:
-			return cly_usage("unexpected option parsing error");
+			cly_usage("unexpected option parsing error");
+			goto err;
 		}
 	}
 
 	cly_assert(argc >= optind);
+	cly_assert(settings->mode >= 0);
+	cly_assert(settings->mode <= CLY_MODE_SET_NR);
 
-	if ((argc - optind) > 1)
+	argc -= optind;
+	if (argc > 1)
 		goto excess;
 
-	if ((settings->mode == CLY_INTERACT_MODE_SET) ||
-	    (settings->mode == CLY_HELP_MODE_SET)) {
-		if (argc - optind)
-			goto excess;
-		return EX_OK;
-	}
-	else if (settings->mode == CLY_MODE_SET_NR) {
-		if (argc - optind)
+	switch (settings->mode) {
+	case CLY_MODE_SET_NR:
+		if (argc)
 			goto excess;
 		settings->mode = CLY_INTERACT_MODE_SET;
-		return EX_OK;
+		break;
+
+	case CLY_INTERACT_MODE_SET:
+	case CLY_HELP_MODE_SET:
+		if (argc)
+			goto excess;
+		break;
+
+	case CLY_CMD_MODE_SET:
+		if ((argc != 1) || (argv[optind][0] == '\0')) {
+			cly_usage("invalid command argument");
+			goto err;
+		}
+#if defined(CONFIG_CLY_LOG)
+		settings->log.format |= ELOG_TAG_FMT;
+#endif /* defined(CONFIG_CLY_LOG) */
+		settings->cmd = argv[optind];
+		break;
+
+	default:
+		cly_assert(0);
 	}
 
-	/* Mode is set to CLY_CMD_MODE_SET. */
-	if (((argc - optind) != 1) || (argv[optind][0] == '\0'))
-		return cly_usage("missing command argument");
-
-	settings->cmd = argv[optind];
+#if defined(CONFIG_CLY_LOG)
+	elog_fini_parse(&ctx);
+#endif /* defined(CONFIG_CLY_LOG) */
 
 	return EX_OK;
 
 excl:
-	return cly_usage("`-i|--interactive' and `-c|--command' "
-	                 "options are mutually exclusive");
+	cly_usage("`-i|--interactive' and `-c|--command' "
+	          "options are mutually exclusive");
+	goto err;
+
 excess:
-	return cly_usage("too many arguments");
+	cly_usage("too many arguments");
+
+err:
+#if defined(CONFIG_CLY_LOG)
+	elog_fini_parse(&ctx);
+#endif /* defined(CONFIG_CLY_LOG) */
+
+	return EX_USAGE;
 }
 
 int
@@ -836,7 +937,10 @@ main(int argc, char * const argv[])
 
 	cly_setup_sigs();
 
-	ret = cly_init(&ctx, sets.mode == CLY_INTERACT_MODE_SET);
+	ret = cly_init(&ctx,
+	               sets.mode == CLY_INTERACT_MODE_SET,
+	               sets.color,
+	               &sets.log);
 	if (ret)
 		goto out;
 

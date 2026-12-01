@@ -499,7 +499,12 @@ cly_shell_setup_compl(struct cly_shell *           shell,
 		rl_variable_bind("colored-stats", "off");
 		rl_variable_bind("visible-stats", "off");
 
-		rl_completer_word_break_characters = break_chars;
+		/*
+		 * Casting to `char *' here is safe since readline does not
+		 * modify content of `rl_completer_word_break_characters' (and
+		 * neither do we).
+		 */
+		rl_completer_word_break_characters = (char *)break_chars;
 
 		/*
 		 * Install our own cly_shell_complete() completion function and

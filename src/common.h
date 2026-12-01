@@ -73,7 +73,7 @@ extern bool cly_isinteract;
 	                : _cly_talk_with_pref(_fmt, ## __VA_ARGS__))
 
 extern void
-cly_init_log(enum elog_severity severity);
+cly_init_log(const struct elog_stdio_conf * config);
 
 #if defined(CONFIG_CLY_LOG)
 
@@ -115,22 +115,22 @@ cly_fini_log(void);
 
 #else  /* !defined(CONFIG_CLY_LOG) */
 
-#define cly_err(_format, ...)
-#define cly_warn(_format, ...)
-#define cly_notice(_format, ...)
-#define cly_info(_format, ...)
+#define cly_err(_format, ...)                do {} while(0)
+#define cly_warn(_format, ...)               do {} while(0)
+#define cly_notice(_format, ...)             do {} while(0)
+#define cly_info(_format, ...)               do {} while(0)
 
-#define cly_scn_log(_node, _svrt, _fmt, ...)
-#define cly_scn_err(_node, _fmt, ...)
-#define cly_scn_warn(_node, _fmt, ...)
-#define cly_scn_notice(_node, _fmt, ...)
-#define cly_scn_info(_node, _fmt, ...)
+#define cly_scn_log(_node, _svrt, _fmt, ...) do {} while(0)
+#define cly_scn_err(_node, _fmt, ...)        do {} while(0)
+#define cly_scn_warn(_node, _fmt, ...)       do {} while(0)
+#define cly_scn_notice(_node, _fmt, ...)     do {} while(0)
+#define cly_scn_info(_node, _fmt, ...)       do {} while(0)
 
-#define cly_dtn_log(_node, _svrt, _fmt, ...)
-#define cly_dtn_err(_node, _fmt, ...)
-#define cly_dtn_warn(_node, _fmt, ...)
-#define cly_dtn_notice(_node, _fmt, ...)
-#define cly_dtn_info(_node, _fmt, ...)
+#define cly_dtn_log(_node, _svrt, _fmt, ...) do {} while(0)
+#define cly_dtn_err(_node, _fmt, ...)        do {} while(0)
+#define cly_dtn_warn(_node, _fmt, ...)       do {} while(0)
+#define cly_dtn_notice(_node, _fmt, ...)     do {} while(0)
+#define cly_dtn_info(_node, _fmt, ...)       do {} while(0)
 
 static inline
 void
@@ -248,7 +248,7 @@ cly_filter_config_leaf(const struct lysc_node * node)
 	         (LYS_STATUS_OBSLT | LYS_STATUS_DEPRC));
 }
 
-#if defined(CONFIG_CLY_DEBUG)
+#if defined(CONFIG_CLY_ASSERT)
 
 /*
  * Ensure the schema node given in argument has at least one LYS_LIST parent
@@ -257,6 +257,6 @@ cly_filter_config_leaf(const struct lysc_node * node)
 extern bool
 cly_node_is_list_entry(const struct lysc_node * node);
 
-#endif /* defined(CONFIG_CLY_DEBUG) */
+#endif /* defined(CONFIG_CLY_ASSERT) */
 
 #endif /* _CLY_COMMON_H */

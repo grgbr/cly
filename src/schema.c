@@ -54,6 +54,7 @@ cly_schema_show_dir(const struct cly_dir *         directory,
 
 	default:
 		cly_assert(0);
+		ret = -ENOTSUP;
 	}
 
 	return ret;

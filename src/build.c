@@ -240,7 +240,7 @@ cly_build_handle_cont(struct cly_build_stat *  state,
 		 * Create and attach a set configuration command to the
 		 * directory just created.
 		 */
-		ret = cly_set_make_cmd(dir, container, "set", builder->ctx);
+		ret = cly_set_make_cmd(dir, container, "set");
 		if (ret)
 			return srepo_sys_error(ret);
 
@@ -308,8 +308,7 @@ cly_build_handle_list(struct cly_build_stat *  state,
 		 */
 		ret = cly_set_make_list_cmd(dir,
 		                            (const struct lysc_node *)list,
-		                            "set",
-		                            builder->ctx);
+		                            "set");
 		if (ret)
 			return srepo_sys_error(ret);
 
@@ -527,7 +526,7 @@ cly_build_handle_topcont(struct cly_build_stat *  state __unused,
 		 * Create and attach a set configuration command to the
 		 * directory just created.
 		 */
-		ret = cly_set_make_cmd(dir, container, "set", builder->ctx);
+		ret = cly_set_make_cmd(dir, container, "set");
 		if (ret)
 			return srepo_sys_error(ret);
 
@@ -597,8 +596,7 @@ cly_build_handle_toplist(struct cly_build_stat *       state __unused,
 		 */
 		ret = cly_set_make_list_cmd(dir,
 		                            (const struct lysc_node *)list,
-		                            "set",
-		                            builder->ctx);
+		                            "set");
 		if (ret)
 			return srepo_sys_error(ret);
 

@@ -15,6 +15,8 @@
  * Change (x)path predicates handling.
  ******************************************************************************/
 
+#if defined(CONFIG_CLY_ASSERT)
+
 static
 unsigned int
 cly_change_preds_count(const struct cly_change_preds * predicates)
@@ -23,6 +25,8 @@ cly_change_preds_count(const struct cly_change_preds * predicates)
 
 	return predicates->cnt;
 }
+
+#endif /* defined(CONFIG_CLY_ASSERT) */
 
 static const struct cly_change_key *
 cly_change_peek_pred(const struct cly_change_preds * predicates,
@@ -83,6 +87,8 @@ cly_change_create_preds(unsigned int nr)
  * Change (x)path handling.
  ******************************************************************************/
 
+#if defined(CONFIG_CLY_ASSERT)
+
 static
 unsigned int
 cly_change_path_count(const struct cly_change_path * path)
@@ -91,6 +97,8 @@ cly_change_path_count(const struct cly_change_path * path)
 
 	return path->cnt;
 }
+
+#endif /* defined(CONFIG_CLY_ASSERT) */
 
 static
 int

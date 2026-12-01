@@ -217,6 +217,7 @@ cly_dir_show_yang(const struct cly_dir *     directory,
 
 	default:
 		cly_assert(0);
+		ret = -ENOTSUP;
 	}
 
 	return ret;
@@ -254,6 +255,7 @@ cly_dir_show_diag(const struct cly_dir *     directory,
 
 	default:
 		cly_assert(0);
+		ret = -ENOTSUP;
 	}
 
 	return ret;

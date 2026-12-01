@@ -157,8 +157,8 @@ struct cly_arg_leaf_parm {
 static int
 cly_arg_parse_leaf_parm(const struct cly_arg * argument,
                         const struct cly_cmd * command,
-                        const struct cly_dir * directory,
-                        struct cly_context *   context,
+                        const struct cly_dir * directory __unused,
+                        struct cly_context *   context __unused,
                         int                    argc __unused,
                         const char * const     argv[],
                         void *                 data)
@@ -650,12 +650,11 @@ err:
 }
 
 static int
-cly_set_create_cmd(struct cly_set_cmd **      command,
-                   struct cly_dir *           directory,
-                   const struct lysc_node *   node,
-                   const char *               name,
-                   cly_filter_node_fn *       filter,
-                   const struct cly_context * context)
+cly_set_create_cmd(struct cly_set_cmd **    command,
+                   struct cly_dir *         directory,
+                   const struct lysc_node * node,
+                   const char *             name,
+                   cly_filter_node_fn *     filter)
 {
 	cly_assert(command);
 	cly_dir_assert(directory);
@@ -663,7 +662,6 @@ cly_set_create_cmd(struct cly_set_cmd **      command,
 	cly_assert(srepo_sch_node_type(node) == LYS_CONTAINER);
 	cly_assert(cly_cmd_name_isok(name));
 	cly_assert(filter);
-	cly_assert_context(context);
 
 	struct cly_set_cmd * cmd;
 	int                  ret;
@@ -709,10 +707,9 @@ destroy:
 }
 
 int
-cly_set_make_cmd(struct cly_dir *           directory,
-                 const struct lysc_node *   container,
-                 const char *               name,
-                 const struct cly_context * context)
+cly_set_make_cmd(struct cly_dir *         directory,
+                 const struct lysc_node * container,
+                 const char *             name)
 {
 	cly_dir_assert(directory);
 	cly_assert(container);
@@ -720,10 +717,9 @@ cly_set_make_cmd(struct cly_dir *           directory,
 	cly_assert(!(srepo_sch_status_flags(container) &
 	             (LYS_STATUS_OBSLT | LYS_STATUS_DEPRC)));
 	cly_assert(name);
-	cly_assert_context(context);
 
 	struct cly_set_cmd * cmd;
-	const char *         msg;
+	const char *         msg __unused;
 	int                  err;
 
 	if (srepo_sch_conf_flags(container) != LYS_CONFIG_W)
@@ -745,8 +741,7 @@ cly_set_make_cmd(struct cly_dir *           directory,
 	                          directory,
 	                          container,
 	                          name,
-	                          cly_filter_config_leaf,
-	                          context);
+	                          cly_filter_config_leaf);
 
 err:
 	cly_scn_err(container, "cannot create set command '%s': %s", name, msg);
@@ -774,8 +769,8 @@ struct cly_arg_key {
 static int
 cly_arg_parse_key(const struct cly_arg * argument,
                   const struct cly_cmd * command,
-                  const struct cly_dir * directory,
-                  struct cly_context *   context,
+                  const struct cly_dir * directory __unused,
+                  struct cly_context *   context __unused,
                   int                    argc __unused,
                   const char * const     argv[],
                   void *                 data)
@@ -1263,8 +1258,7 @@ cly_set_create_list_cmd(struct cly_set_list_cmd ** command,
                         struct cly_dir *           directory,
                         const struct lysc_node *   node,
                         const char *               name,
-                        cly_filter_node_fn *       filter,
-                        const struct cly_context * context)
+                        cly_filter_node_fn *       filter)
 {
 	cly_assert(command);
 	cly_dir_assert(directory);
@@ -1273,7 +1267,6 @@ cly_set_create_list_cmd(struct cly_set_list_cmd ** command,
 	           (srepo_sch_node_type(node) == LYS_LIST));
 	cly_assert(cly_cmd_name_isok(name));
 	cly_assert(filter);
-	cly_assert_context(context);
 
 	struct cly_set_list_cmd * cmd;
 	int                       ret;
@@ -1315,8 +1308,7 @@ destroy:
 int
 cly_set_make_list_cmd(struct cly_dir *           directory,
                       const struct lysc_node *   node,
-                      const char *               name,
-                      const struct cly_context * context)
+                      const char *               name)
 {
 	cly_dir_assert(directory);
 	cly_assert(node);
@@ -1324,10 +1316,9 @@ cly_set_make_list_cmd(struct cly_dir *           directory,
 	cly_assert(!(srepo_sch_status_flags(node) &
 	             (LYS_STATUS_OBSLT | LYS_STATUS_DEPRC)));
 	cly_assert(name);
-	cly_assert_context(context);
 
 	struct cly_set_list_cmd * cmd;
-	const char *              msg;
+	const char *              msg __unused;
 	int                       err;
 
 	if (srepo_sch_conf_flags(node) != LYS_CONFIG_W)
@@ -1349,8 +1340,7 @@ cly_set_make_list_cmd(struct cly_dir *           directory,
 	                               directory,
 	                               node,
 	                               name,
-	                               cly_filter_config_leaf,
-	                               context);
+	                               cly_filter_config_leaf);
 
 err:
 	cly_scn_err(node, "cannot create set command '%s': %s", name, msg);

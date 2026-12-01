@@ -157,6 +157,7 @@ cly_show_exec_config_work(struct cly_work * work, struct cly_context * context)
 
 	default:
 		cly_assert(0);
+		return -ENOTSUP;
 	}
 
 	if (srepo_session_dstore(sess) == SR_DS_OPERATIONAL)
@@ -196,6 +197,7 @@ cly_show_exec_config_work(struct cly_work * work, struct cly_context * context)
 
 	default:
 		cly_assert(0);
+		ret = -ENOTSUP;
 	}
 
 	return ret;
@@ -227,6 +229,7 @@ cly_show_exec_oper_work(struct cly_work * work, struct cly_context * context)
 
 	default:
 		cly_assert(0);
+		return -ENOTSUP;
 	}
 
 	/*
@@ -488,7 +491,7 @@ cly_show_create_config_cmd(const char *             name,
 	cly_srepo_table_assert(table);
 	cly_dir_assert(directory);
 
-	struct cly_show_cmd *       cmd;
+	struct cly_show_cmd *       cmd = cmd; /* Avoid spurious warning. */
 	struct cly_arg *            grp;
 	struct cly_arg_kword_parm * fmt;
 	struct cly_arg_kword_parm * src;
@@ -601,7 +604,7 @@ cly_show_create_oper_cmd(const char *             name,
 	cly_srepo_table_assert(table);
 	cly_dir_assert(directory);
 
-	struct cly_show_cmd *       cmd;
+	struct cly_show_cmd *       cmd = cmd; /* Avoid spurious warning. */
 	struct cly_arg *            choice;
 	struct cly_arg_kword_parm * fmt;
 
@@ -704,7 +707,7 @@ cly_show_make_cmd(struct cly_dir *           directory,
 	cly_assert_context(context);
 
 	struct cly_cmd * cmd;
-	const char *     msg;
+	const char *     msg __unused;
 	int              err;
 
 	if (!cly_cmd_name_isok(name)) {

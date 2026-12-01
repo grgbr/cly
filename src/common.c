@@ -31,22 +31,17 @@ cly_srlog_cb(sr_log_level_t level, const char * message)
 		break;
 	default:
 		cly_assert(0);
+		return;
 	}
 
 	elog_log((struct elog *)&cly_logger, svrt, "%s", message);
 }
 
 void
-cly_init_log(enum elog_severity severity)
+cly_init_log(const struct elog_stdio_conf * config)
 {
-	struct elog_stdio_conf conf = {
-		.super.severity = CONFIG_CLY_LOG_SEVERITY_VALUE,
-		.format         = ELOG_TAG_FMT
-	};
-
 	/* Setup our internal logger. */
-	conf.super.severity = severity;
-	elog_init_stdio(&cly_logger, &conf);
+	elog_init_stdio(&cly_logger, config);
 
 	/* Disable all internal sysrepo / libyang logging messages... */
 	sr_log_stderr(SR_LL_NONE);
@@ -69,7 +64,7 @@ cly_fini_log(void)
 #else  /* !defined(CONFIG_CLY_LOG) */
 
 void
-cly_init_log(enum elog_severity severity)
+cly_init_log(const struct elog_stdio_conf * config __unused)
 {
 	/* Disable sysrepo / libyang logging entirely. */
 	sr_log_set_cb(NULL);
@@ -162,7 +157,7 @@ cly_render_string(const char * input, char output[CLY_RENDER_MAX])
 	return output;
 }
 
-#if defined(CONFIG_CLY_DEBUG)
+#if defined(CONFIG_CLY_ASSERT)
 
 bool
 cly_node_is_list_entry(const struct lysc_node * node)
@@ -180,4 +175,4 @@ cly_node_is_list_entry(const struct lysc_node * node)
 	return false;
 }
 
-#endif /* defined(CONFIG_CLY_DEBUG) */
+#endif /* defined(CONFIG_CLY_ASSERT) */
