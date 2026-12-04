@@ -33,7 +33,9 @@ cly_schema_show_dir(const struct cly_dir *         directory,
 	switch (show->work->format) {
 #if defined(CONFIG_CLY_DEBUG)
 	case LYS_OUT_TREE:
-		ret = cly_dir_show_diag(directory, show->context);
+		ret = cly_dir_show_diag(directory,
+		                        show->context->lyout,
+		                        cly_term_cols(show->context));
 		if (ret)
 			cly_cmd_talk(
 				show->work->super.cmd,
@@ -44,7 +46,7 @@ cly_schema_show_dir(const struct cly_dir *         directory,
 
 	case LYS_OUT_UNKNOWN:
 	case LYS_OUT_YANG_COMPILED:
-		ret = cly_dir_show_yang(directory, show->context);
+		ret = cly_dir_show_yang(directory, show->context->lyout);
 		if (ret)
 			cly_cmd_talk(
 				show->work->super.cmd,

@@ -517,11 +517,10 @@ cly_init_context(struct cly_context * context,
 	context->edit = CLY_NONE_EDIT_STAT;
 	context->cand_sess = NULL;
 
-	err = ly_out_new_file(stdout, &context->lyout);
-	if (err != LY_SUCCESS) {
+	err = srepo_open_stdio_print(&context->lyout, stdout);
+	if (err != SR_ERR_OK) {
 		cly_early_talk("cannot open yang output printer: %s",
-		               ly_strerr(err));
-		err = SR_ERR_LY;
+		               sr_strerror(err));
 		goto release;
 	}
 
@@ -571,7 +570,7 @@ cly_fini_context(struct cly_context * context)
 	}
 	cly_dir_walk_safe(&context->root, cly_visitn_destroy_dir, NULL);
 	cly_dir_fini_root(&context->root);
-	ly_out_free(context->lyout, NULL, 0);
+	srepo_close_print(context->lyout);
 	srepo_release_context(context->oper_sess);
 	srepo_session_stop(context->oper_sess);
 	srepo_disconnect(context->conn);

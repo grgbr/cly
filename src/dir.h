@@ -7,6 +7,7 @@
 #include <string.h>
 
 struct cly_context;
+struct ly_out;
 
 #define CLY_DIR_PATH_MAX (512)
 #if CLY_DIR_PATH_MAX > CLY_LINE_MAX
@@ -130,11 +131,14 @@ cly_dir_xpath(const struct cly_dir * directory)
 
 extern int
 cly_dir_show_yang(const struct cly_dir *     directory,
-                  const struct cly_context * context);
+                  struct ly_out *            printer)
+	__cly_nonull(1, 2);
 
 extern int
 cly_dir_show_diag(const struct cly_dir *     directory,
-                  const struct cly_context * context);
+                  struct ly_out *            printer,
+                  unsigned int               cols_nr)
+	__cly_nonull(1, 2);
 
 typedef int cly_dir_visit_fn(struct cly_dir *, enum cly_walk_event, void *);
 

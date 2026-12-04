@@ -187,26 +187,26 @@ cly_dir_xpath(const struct cly_dir * directory)
 
 int
 cly_dir_show_yang(const struct cly_dir *     directory,
-                  const struct cly_context * context)
+                  struct ly_out *            printer)
 {
 	cly_dir_assert(directory);
-	cly_assert_context(context);
+	cly_assert(printer);
 
 	int ret;
 
 	switch (directory->type) {
 	case CLY_DIR_NODE_TYPE:
-		ret = srepo_sch_print_node_yang(context->lyout,
+		ret = srepo_sch_print_node_yang(printer,
 		                                directory->sch_node,
-		                                0);
+		                                false);
 		if (ret != LY_SUCCESS)
 			ret = -EBADR;
 		break;
 
 	case CLY_DIR_MOD_TYPE:
-		ret = srepo_sch_print_module_yang(context->lyout,
+		ret = srepo_sch_print_module_yang(printer,
 		                                  directory->sch_mod,
-		                                  0);
+		                                  false);
 		if (ret != LY_SUCCESS)
 			ret = -EBADR;
 		break;
@@ -225,26 +225,27 @@ cly_dir_show_yang(const struct cly_dir *     directory,
 
 int
 cly_dir_show_diag(const struct cly_dir *     directory,
-                  const struct cly_context * context)
+                  struct ly_out *            printer,
+                  unsigned int               cols_nr)
 {
 	cly_dir_assert(directory);
-	cly_assert_context(context);
+	cly_assert(printer);
 
 	int ret;
 
 	switch (directory->type) {
 	case CLY_DIR_NODE_TYPE:
-		ret = srepo_sch_print_node_diag(context->lyout,
+		ret = srepo_sch_print_node_diag(printer,
 		                                directory->sch_node,
-		                                cly_term_cols(context));
+		                                cols_nr);
 		if (ret != LY_SUCCESS)
 			ret = -EBADR;
 		break;
 
 	case CLY_DIR_MOD_TYPE:
-		ret = srepo_sch_print_module_diag(context->lyout,
+		ret = srepo_sch_print_module_diag(printer,
 		                                  directory->sch_mod,
-		                                  cly_term_cols(context));
+		                                  cols_nr);
 		if (ret != LY_SUCCESS)
 			ret = -EBADR;
 		break;
