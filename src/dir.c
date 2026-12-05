@@ -199,7 +199,7 @@ cly_dir_show_yang(const struct cly_dir *     directory,
 		ret = srepo_sch_print_node_yang(printer,
 		                                directory->sch_node,
 		                                false);
-		if (ret != LY_SUCCESS)
+		if (ret != SR_ERR_OK)
 			ret = -EBADR;
 		break;
 
@@ -207,7 +207,7 @@ cly_dir_show_yang(const struct cly_dir *     directory,
 		ret = srepo_sch_print_module_yang(printer,
 		                                  directory->sch_mod,
 		                                  false);
-		if (ret != LY_SUCCESS)
+		if (ret != SR_ERR_OK)
 			ret = -EBADR;
 		break;
 
@@ -238,7 +238,7 @@ cly_dir_show_diag(const struct cly_dir *     directory,
 		ret = srepo_sch_print_node_diag(printer,
 		                                directory->sch_node,
 		                                cols_nr);
-		if (ret != LY_SUCCESS)
+		if (ret != SR_ERR_OK)
 			ret = -EBADR;
 		break;
 
@@ -246,7 +246,7 @@ cly_dir_show_diag(const struct cly_dir *     directory,
 		ret = srepo_sch_print_module_diag(printer,
 		                                  directory->sch_mod,
 		                                  cols_nr);
-		if (ret != LY_SUCCESS)
+		if (ret != SR_ERR_OK)
 			ret = -EBADR;
 		break;
 

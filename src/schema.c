@@ -1,6 +1,7 @@
 #include "schema.h"
 #include "dir.h"
 #include "cly.h"
+#include "display.h"
 
 /******************************************************************************
  * `schema' command handling.
@@ -8,12 +9,14 @@
  ******************************************************************************/
 
 struct cly_schema_work {
-	struct cly_dir_work super;
-	LYS_OUTFORMAT       format;
+	struct cly_dir_work   super;
+	LYS_OUTFORMAT         format;
+	enum cly_display_mode mode;
 };
 
 struct cly_schema_show {
 	const struct cly_schema_work * work;
+	struct cly_display_srepo       display;
 	const struct cly_context *     context;
 };
 
@@ -34,7 +37,7 @@ cly_schema_show_dir(const struct cly_dir *         directory,
 #if defined(CONFIG_CLY_DEBUG)
 	case LYS_OUT_TREE:
 		ret = cly_dir_show_diag(directory,
-		                        show->context->lyout,
+		                        cly_display_srepo_input(&show->display),
 		                        cly_term_cols(show->context));
 		if (ret)
 			cly_cmd_talk(
@@ -46,7 +49,9 @@ cly_schema_show_dir(const struct cly_dir *         directory,
 
 	case LYS_OUT_UNKNOWN:
 	case LYS_OUT_YANG_COMPILED:
-		ret = cly_dir_show_yang(directory, show->context->lyout);
+		ret = cly_dir_show_yang(
+			directory,
+			cly_display_srepo_input(&show->display));
 		if (ret)
 			cly_cmd_talk(
 				show->work->super.cmd,
@@ -97,7 +102,7 @@ cly_schema_exec_work(struct cly_work * work, struct cly_context * context)
 	                                    work;
 	const struct cly_dir *         dir;
 	int                            ret;
-	const struct cly_schema_show   show = {
+	struct cly_schema_show         show = {
 		.work    = wk,
 		.context = context
 	};
@@ -106,19 +111,33 @@ cly_schema_exec_work(struct cly_work * work, struct cly_context * context)
 	if (ret)
 		return ret;
 
+	ret = cly_display_open_srepo(
+		&show.display,
+		(wk->mode != CLY_DISPLAY_MODE_NR) ? wk->mode
+		                                  : CLY_DISPLAY_AUTO_MODE,
+		cly_term(context),
+		wk->super.cmd);
+	if (ret)
+		return ret;
+
 	/*
 	 * Given the directory descriptor found above, display its schema if it
 	 * matches a real libyang object (module or node)...
 	 */
 	if (cly_dir_type(dir) != CLY_DIR_NONE_TYPE)
-		return cly_schema_show_dir(dir, &show);
+		ret = cly_schema_show_dir(dir, &show);
 
 	/* ... search the highest level children pointing to a real libyang
 	 * object and show their corresponding schemas.
 	 */
-	return cly_dir_walk((struct cly_dir *)dir,
-	                    cly_schema_show_visit,
-	                    (void *)&show);
+	else
+		ret = cly_dir_walk((struct cly_dir *)dir,
+	                           cly_schema_show_visit,
+	                           (void *)&show);
+
+	cly_display_close_srepo(&show.display);
+
+	return ret;
 }
 
 static const struct cly_work_ops cly_schema_work_ops = {
@@ -145,6 +164,7 @@ cly_schema_parse_cmd(const struct cly_cmd * command,
 	wk = (struct cly_schema_work *)
 	     cly_dir_work_create(sizeof(*wk), command, &cly_schema_work_ops);
 	wk->format = LYS_OUT_UNKNOWN;
+	wk->mode = CLY_DISPLAY_MODE_NR;
 
 	ret = cly_cmd_parse_args(command, directory, context, argc, argv, wk);
 	if (ret < 0)
@@ -219,6 +239,28 @@ static const struct cly_arg_kword_term cly_schema_format_terms[] = {
 #endif /* defined(CONFIG_CLY_DEBUG) */
 };
 
+static CLY_DISPLAY_MODE_MATCHER(cly_schema_on_pager_auto_mode_match,
+                                struct cly_schema_work,
+                                mode,
+                                CLY_DISPLAY_AUTO_MODE);
+
+static CLY_DISPLAY_MODE_MATCHER(cly_schema_on_pager_on_mode_match,
+                                struct cly_schema_work,
+                                mode,
+                                CLY_DISPLAY_PAGED_MODE);
+
+static CLY_DISPLAY_MODE_MATCHER(cly_schema_on_pager_off_mode_match,
+                                struct cly_schema_work,
+                                mode,
+                                CLY_DISPLAY_RAW_MODE);
+
+static const struct cly_arg_kword_term
+cly_schema_pager_mode_terms[CLY_DISPLAY_MODE_NR] = {
+	CLY_ARG_KWORD_TERM("auto", cly_schema_on_pager_auto_mode_match),
+	CLY_ARG_KWORD_TERM("on",   cly_schema_on_pager_on_mode_match),
+	CLY_ARG_KWORD_TERM("off",  cly_schema_on_pager_off_mode_match)
+};
+
 void
 cly_schema_build_cmd(struct cly_dir * directory)
 {
@@ -227,6 +269,7 @@ cly_schema_build_cmd(struct cly_dir * directory)
 	struct cly_cmd *            cmd;
 	struct cly_arg *            grp;
 	struct cly_arg_kword_parm * fmt;
+	struct cly_arg_kword_parm * pg;
 
 	/*
 	 * No need to check for returned code since cly_cmd_create() cannot fail
@@ -249,4 +292,8 @@ cly_schema_build_cmd(struct cly_dir * directory)
 	                               cly_schema_format_terms,
 	                               stroll_array_nr(cly_schema_format_terms),
 	                               (struct cly_node *)grp);
+
+	cly_display_createn_add_mode_parm(&pg,
+	                                  cly_schema_pager_mode_terms,
+	                                  (struct cly_node *)grp);
 }

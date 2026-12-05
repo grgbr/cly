@@ -95,11 +95,13 @@ struct cly_context {
 	struct cly_work *      wkq[CLY_WORK_NR];
 	struct cly_dir         root;
 	const struct cly_dir * cwd;
-	struct ly_out *        lyout;
 	bool                   isatty;
+	const char *           term;
 	bool                   colored;
 	const char * const *   style;
 };
+
+#define CLY_TERM_SIZE_MAX (128U)
 
 #define cly_assert_context(_ctx) \
 	cly_assert(_ctx); \
@@ -110,13 +112,25 @@ struct cly_context {
 	cly_assert((_ctx)->lyctx); \
 	cly_dir_assert(&(_ctx)->root); \
 	cly_dir_assert((_ctx)->cwd); \
-	cly_assert((_ctx)->lyout)
+	cly_assert((_ctx)->term); \
+	cly_assert((_ctx)->term[0]); \
+	cly_assert(strnlen((_ctx)->term, CLY_TERM_SIZE_MAX) < CLY_TERM_SIZE_MAX)
+
+static inline __cly_nonull(1) __warn_result
+const char *
+cly_term(const struct cly_context * context)
+{
+	cly_assert_context(context);
+
+	return context->term;
+}
 
 extern unsigned int
 cly_term_cols(const struct cly_context * context)
 	__cly_nonull(1) __warn_result;
 
-static inline bool
+static inline __cly_nonull(1) __warn_result
+bool
 cly_has_colors(const struct cly_context * context)
 {
 	cly_assert_context(context);
@@ -124,7 +138,8 @@ cly_has_colors(const struct cly_context * context)
 	return context->colored;
 }
 
-static inline const char * const *
+static inline __cly_nonull(1) __warn_result
+const char * const *
 cly_get_style(const struct cly_context * context)
 {
 	cly_assert_context(context);
@@ -132,7 +147,8 @@ cly_get_style(const struct cly_context * context)
 	return context->style;
 }
 
-static inline const struct cly_dir *
+static inline __cly_nonull(1) __warn_result
+const struct cly_dir *
 cly_cwd(const struct cly_context * context)
 {
 	cly_assert_context(context);
@@ -140,7 +156,8 @@ cly_cwd(const struct cly_context * context)
 	return context->cwd;
 }
 
-static inline bool
+static inline __cly_nonull(1) __warn_result
+bool
 cly_edit_ison(const struct cly_context * context)
 {
 	cly_assert_context(context);
@@ -148,7 +165,8 @@ cly_edit_ison(const struct cly_context * context)
 	return context->edit != CLY_NONE_EDIT_STAT;
 }
 
-static inline bool
+static inline __cly_nonull(1) __warn_result
+bool
 cly_edit_isdirty(const struct cly_context * context)
 {
 	cly_assert_context(context);

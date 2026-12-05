@@ -6,6 +6,13 @@
 TODO
 ####
 
+#. pager:
+
+   #. fix "less quit" command to prevent libyang from outputting the following
+      debug log message: "libyang[0]: ly_write_: writing data failed (Broken
+      pipe)"
+   #. ensure pager process is properly exited when parent cly exits
+
 #. set command
 
    #. fix completion for multiple attributes
@@ -25,11 +32,8 @@ TODO
     #. del command support
     #. add list entry selection argument support
 
-#. pager support
-
 #. command line options
 
-   #. logging support
    #. enable / disable libyang cly presentation layer plugin
 
 #. tabular view:
@@ -76,3 +80,6 @@ TODO
 
 #. ask wether to exit / quit when editon state is dirty (see get_y_or_n() in
    <readline>/complete.c)
+
+#. remove useless mandatory argument from cly_dir_work_create_arg() and
+   cly_dir_work_createn_add_arg() ?

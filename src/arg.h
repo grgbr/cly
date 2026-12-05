@@ -233,6 +233,23 @@ struct cly_arg_kword_term {
 		.on_match = _on_match \
 	}
 
+#if defined(CONFIG_CLY_ASSERT)
+
+extern void
+cly_arg_assert_terms(const struct cly_arg_kword_term * terminals,
+                     unsigned int                      nr)
+	__cly_nonull(1);
+
+#else  /* !defined(CONFIG_CLY_ASSERT) */
+
+static inline void
+cly_arg_assert_terms(const struct cly_arg_kword_term * terminals __unused,
+                     unsigned int                      nr __unused)
+{
+}
+
+#endif /* defined(CONFIG_CLY_ASSERT) */
+
 struct cly_arg_kword_parm {
 	struct cly_arg_parm               super;
 	unsigned int                      nr;

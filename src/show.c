@@ -7,6 +7,7 @@
 
 #include "show.h"
 #include "cly.h"
+#include "display.h"
 #include <srutils/srepo/data.h>
 
 enum cly_data_format {
@@ -23,9 +24,10 @@ enum cly_data_source {
 };
 
 struct cly_show_work {
-	struct cly_dir_work  super;
-	enum cly_data_format format;
-	enum cly_data_source source;
+	struct cly_dir_work   super;
+	enum cly_data_format  format;
+	enum cly_data_source  source;
+	enum cly_display_mode mode;
 };
 
 #define cly_show_assert_work(_work) \
@@ -33,7 +35,9 @@ struct cly_show_work {
 	cly_assert((_work)->format >= 0); \
 	cly_assert((_work)->format <= CLY_DATA_FMT_NR); \
 	cly_assert((_work)->source >= 0); \
-	cly_assert((_work)->source <= CLY_DATA_SRC_NR)
+	cly_assert((_work)->source <= CLY_DATA_SRC_NR); \
+	cly_assert((_work)->mode >= 0); \
+	cly_assert((_work)->mode <= CLY_DISPLAY_MODE_NR)
 
 struct cly_show_cmd {
 	struct cly_cmd           super;
@@ -45,63 +49,81 @@ struct cly_show_cmd {
 	cly_cmd_assert(&(_cmd)->super); \
 	cly_srepo_table_assert((_cmd)->table)
 
-#warning TODO: implement arbitrary output stream for pager support.
 static int
-cly_show_table(const struct cly_cmd *   command,
-               struct cly_srepo_table * table,
-               sr_session_ctx_t *       session,
-               sr_get_oper_flag_t       flags,
-               const char * const *     style)
+cly_show_table(const struct cly_cmd *     command,
+               struct cly_srepo_table *   table,
+               sr_session_ctx_t *         session,
+               sr_get_oper_flag_t         flags,
+               enum cly_display_mode      mode,
+               const struct cly_context * context)
 {
 	cly_show_assert_cmd((const struct cly_show_cmd *)command);
 	cly_srepo_table_assert(table);
 	cly_assert(session);
 	srepo_dat_assert_get_flags(flags);
+	cly_assert(mode >= 0);
+	cly_assert(mode <= CLY_DISPLAY_MODE_NR);
+	cly_assert_context(context);
 
 	int                               ret;
 	const struct cly_srepo_table_data data = {
 		.sess  = session,
 		.flags = flags,
-		.style = style
+		.style = cly_get_style(context)
 	};
+	struct cly_display_stdio          disp;
 
 	ret = cly_table_load((struct cly_table *)table, (void *)&data);
 	if (ret) {
 		cly_cmd_talk(command,
 		             "cannot load table data: %s",
 		             sr_strerror(ret));
-		return -ENOMSG;
+		return ret;
 	}
 
-	ret = cly_table_show((const struct cly_table *)table, false, stdout);
-	if (ret) {
+	ret = cly_display_open_stdio(
+		&disp,
+		(mode != CLY_DISPLAY_MODE_NR) ? mode : CLY_DISPLAY_AUTO_MODE,
+		cly_term(context),
+		command);
+	if (ret)
+		return ret;
+
+	ret = cly_table_show((const struct cly_table *)table,
+	                     false,
+	                     cly_display_stdio_input(&disp));
+
+	cly_display_close_stdio(&disp);
+
+	if (ret)
 		cly_cmd_talk(command,
 		             "cannot show table data: %s",
 		             strerror(-ret));
-		return -ENOMSG;
-	}
 
-	return 0;
+	return ret;
 }
 
-#warning TODO: implement arbitrary output stream for pager support.
 static int
-cly_show_format(const struct cly_cmd *   command,
-                const struct lysc_node * schema,
-                sr_session_ctx_t *       session,
-                sr_get_oper_flag_t       flags,
-                LYD_FORMAT               format,
-                struct ly_out *          output)
+cly_show_format(const struct cly_cmd *    command,
+                const struct lysc_node *  schema,
+                sr_session_ctx_t *        session,
+                sr_get_oper_flag_t        flags,
+                LYD_FORMAT                format,
+               enum cly_display_mode      mode,
+               const struct cly_context * context)
 {
 	cly_show_assert_cmd((const struct cly_show_cmd *)command);
 	cly_assert(schema);
 	cly_assert(session);
 	srepo_dat_assert_get_flags(flags);
 	cly_assert((format == LYD_JSON) || (format == LYD_XML));
-	cly_assert(output);
+	cly_assert(mode >= 0);
+	cly_assert(mode <= CLY_DISPLAY_MODE_NR);
+	cly_assert_context(context);
 
-	sr_data_t * data;
-	sr_error_t  ret;
+	sr_data_t *              data;
+	sr_error_t               ret;
+	struct cly_display_srepo disp;
 
 	ret = srepo_sch_load_data(session, schema, 2, flags, &data);
 	if (ret != SR_ERR_OK) {
@@ -109,10 +131,26 @@ cly_show_format(const struct cly_cmd *   command,
 		return -ENOMSG;
 	}
 
-	ret = srepo_dat_print_data(data, format, output);
-	if (ret != SR_ERR_OK)
-		cly_cmd_talk(command, "cannot show data: %s", sr_strerror(ret));
+	ret = cly_display_open_srepo(
+		&disp,
+		(mode != CLY_DISPLAY_MODE_NR) ? mode : CLY_DISPLAY_AUTO_MODE,
+		cly_term(context),
+		command);
+	if (ret)
+		goto release;
 
+	ret = srepo_dat_print_data(data,
+	                           format,
+	                           cly_display_srepo_input(&disp));
+
+	cly_display_close_srepo(&disp);
+
+	if (ret != SR_ERR_OK) {
+		cly_cmd_talk(command, "cannot show data: %s", sr_strerror(ret));
+		ret =-EBADR;
+	}
+
+release:
 	srepo_dat_release_data(data);
 
 	return -EBADR;
@@ -174,7 +212,8 @@ cly_show_exec_config_work(struct cly_work * work, struct cly_context * context)
 		                     cmd->table,
 		                     sess,
 		                     flags,
-		                     cly_get_style(context));
+		                     wk->mode,
+		                     context);
 		break;
 
 	case CLY_JSON_DATA_FMT:
@@ -183,7 +222,8 @@ cly_show_exec_config_work(struct cly_work * work, struct cly_context * context)
 		                      sess,
 		                      flags,
 		                      LYD_JSON,
-		                      context->lyout);
+		                      wk->mode,
+		                      context);
 		break;
 
 	case CLY_XML_DATA_FMT:
@@ -192,7 +232,8 @@ cly_show_exec_config_work(struct cly_work * work, struct cly_context * context)
 		                      sess,
 		                      flags,
 		                      LYD_XML,
-		                      context->lyout);
+		                      wk->mode,
+		                      context);
 		break;
 
 	default:
@@ -243,7 +284,8 @@ cly_show_exec_oper_work(struct cly_work * work, struct cly_context * context)
 		                     cmd->table,
 		                     sess,
 		                     SR_OPER_NO_CONFIG,
-		                     cly_get_style(context));
+		                     wk->mode,
+		                     context);
 		break;
 
 	case CLY_JSON_DATA_FMT:
@@ -252,7 +294,8 @@ cly_show_exec_oper_work(struct cly_work * work, struct cly_context * context)
 		                      sess,
 		                      SR_OPER_NO_CONFIG,
 		                      LYD_JSON,
-		                      context->lyout);
+		                      wk->mode,
+		                      context);
 		break;
 
 	case CLY_XML_DATA_FMT:
@@ -261,7 +304,8 @@ cly_show_exec_oper_work(struct cly_work * work, struct cly_context * context)
 		                      sess,
 		                      SR_OPER_NO_CONFIG,
 		                      LYD_XML,
-		                      context->lyout);
+		                      wk->mode,
+		                      context);
 		break;
 
 	default:
@@ -303,6 +347,7 @@ cly_show_parse_cmd(const struct cly_cmd *      command,
 	     cly_dir_work_create(sizeof(*wk), command, opers);
 	wk->format = CLY_DATA_FMT_NR;
 	wk->source = CLY_DATA_SRC_NR;
+	wk->mode = CLY_DISPLAY_MODE_NR;
 
 	ret = cly_cmd_parse_args(command, directory, context, argc, argv, wk);
 	if (ret < 0)
@@ -481,6 +526,28 @@ static const struct cly_arg_kword_term cly_show_source_terms[] = {
 	CLY_ARG_KWORD_TERM("edit", cly_show_on_edit_match),
 };
 
+static CLY_DISPLAY_MODE_MATCHER(cly_show_on_pager_auto_mode_match,
+                                struct cly_show_work,
+                                mode,
+                                CLY_DISPLAY_AUTO_MODE);
+
+static CLY_DISPLAY_MODE_MATCHER(cly_show_on_pager_on_mode_match,
+                                struct cly_show_work,
+                                mode,
+                                CLY_DISPLAY_PAGED_MODE);
+
+static CLY_DISPLAY_MODE_MATCHER(cly_show_on_pager_off_mode_match,
+                                struct cly_show_work,
+                                mode,
+                                CLY_DISPLAY_RAW_MODE);
+
+static const struct cly_arg_kword_term
+cly_show_pager_mode_terms[CLY_DISPLAY_MODE_NR] = {
+	CLY_ARG_KWORD_TERM("auto", cly_show_on_pager_auto_mode_match),
+	CLY_ARG_KWORD_TERM("on",   cly_show_on_pager_on_mode_match),
+	CLY_ARG_KWORD_TERM("off",  cly_show_on_pager_off_mode_match)
+};
+
 static
 struct cly_show_cmd *
 cly_show_create_config_cmd(const char *             name,
@@ -495,6 +562,7 @@ cly_show_create_config_cmd(const char *             name,
 	struct cly_arg *            grp;
 	struct cly_arg_kword_parm * fmt;
 	struct cly_arg_kword_parm * src;
+	struct cly_arg_kword_parm * pg;
 
 	/*
 	 * No need to check for returned code since cly_cmd_create() cannot fail
@@ -529,6 +597,10 @@ cly_show_create_config_cmd(const char *             name,
 	                               cly_show_source_terms,
 	                               stroll_array_nr(cly_show_source_terms),
 	                               (struct cly_node *)grp);
+
+	cly_display_createn_add_mode_parm(&pg,
+	                                  cly_show_pager_mode_terms,
+	                                  (struct cly_node *)grp);
 
 	cmd->table = table;
 
@@ -605,8 +677,9 @@ cly_show_create_oper_cmd(const char *             name,
 	cly_dir_assert(directory);
 
 	struct cly_show_cmd *       cmd = cmd; /* Avoid spurious warning. */
-	struct cly_arg *            choice;
+	struct cly_arg *            grp;
 	struct cly_arg_kword_parm * fmt;
+	struct cly_arg_kword_parm * pg;
 
 	/*
 	 * No need to check for returned code since cly_cmd_create() cannot fail
@@ -618,7 +691,7 @@ cly_show_create_oper_cmd(const char *             name,
 	                     &cly_show_oper_cmd_ops);
 
 	/* Cannot fail. */
-	choice = cly_arg_createn_add_choice((struct cly_node *)cmd);
+	grp = cly_arg_createn_add_choice_group((struct cly_node *)cmd);
 
 	/*
 	 * No need to check for returned code since this cannot fail with the
@@ -629,7 +702,11 @@ cly_show_create_oper_cmd(const char *             name,
 	                               "format",
 	                               cly_show_format_terms,
 	                               stroll_array_nr(cly_show_format_terms),
-	                               (struct cly_node *)choice);
+	                               (struct cly_node *)grp);
+
+	cly_display_createn_add_mode_parm(&pg,
+	                                  cly_show_pager_mode_terms,
+	                                  (struct cly_node *)grp);
 
 	cmd->table = table;
 

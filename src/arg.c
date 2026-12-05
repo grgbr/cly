@@ -433,7 +433,7 @@ cly_arg_createn_add_choice_group(struct cly_node * cmd_or_arg)
 
 #if defined(CONFIG_CLY_ASSERT)
 
-static void
+void
 cly_arg_assert_terms(const struct cly_arg_kword_term * terminals,
                      unsigned int                      nr)
 {
@@ -445,14 +445,6 @@ cly_arg_assert_terms(const struct cly_arg_kword_term * terminals,
 	for (t = 0; t < nr; t++) {
 		cly_arg_assert_kword_term(&terminals[t]);
 	}
-}
-
-#else  /* !defined(CONFIG_CLY_ASSERT) */
-
-static void
-cly_arg_assert_terms(const struct cly_arg_kword_term * terminals __unused,
-                     unsigned int                      nr __unused)
-{
 }
 
 #endif /* defined(CONFIG_CLY_ASSERT) */
