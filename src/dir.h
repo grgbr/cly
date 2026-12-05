@@ -65,6 +65,8 @@ cly_dir_strerror(int error)
 		return "directory exists";
 	case EBADR:
 		return "internal YANG error";
+	case ENOTSUP:
+		return "internal directory type error";
 	default:
 		return cly_path_strerror(error);
 	}

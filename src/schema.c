@@ -1,6 +1,7 @@
 #include "schema.h"
 #include "dir.h"
 #include "cly.h"
+#include "display.h"
 
 /******************************************************************************
  * `schema' command handling.
@@ -15,6 +16,7 @@ struct cly_schema_work {
 struct cly_schema_show {
 	const struct cly_schema_work * work;
 	const struct cly_context *     context;
+	struct cly_display_srepo       display;
 };
 
 static int
@@ -34,7 +36,7 @@ cly_schema_show_dir(const struct cly_dir *         directory,
 #if defined(CONFIG_CLY_DEBUG)
 	case LYS_OUT_TREE:
 		ret = cly_dir_show_diag(directory,
-		                        show->context->lyout,
+		                        cly_display_srepo_input(&show->display),
 		                        cly_term_cols(show->context));
 		if (ret)
 			cly_cmd_talk(
@@ -46,7 +48,9 @@ cly_schema_show_dir(const struct cly_dir *         directory,
 
 	case LYS_OUT_UNKNOWN:
 	case LYS_OUT_YANG_COMPILED:
-		ret = cly_dir_show_yang(directory, show->context->lyout);
+		ret = cly_dir_show_yang(
+			directory,
+			cly_display_srepo_input(&show->display));
 		if (ret)
 			cly_cmd_talk(
 				show->work->super.cmd,
@@ -97,7 +101,7 @@ cly_schema_exec_work(struct cly_work * work, struct cly_context * context)
 	                                    work;
 	const struct cly_dir *         dir;
 	int                            ret;
-	const struct cly_schema_show   show = {
+	struct cly_schema_show         show = {
 		.work    = wk,
 		.context = context
 	};
@@ -106,19 +110,32 @@ cly_schema_exec_work(struct cly_work * work, struct cly_context * context)
 	if (ret)
 		return ret;
 
+	ret = cly_display_open_srepo(&show.display,
+	                             cly_isinteract ? CLY_DISP_MODE_NR
+	                                            : CLY_RAW_DISP_MODE,
+	                             cly_term(context),
+	                             wk->super.cmd);
+	if (ret)
+		return ret;
+
 	/*
 	 * Given the directory descriptor found above, display its schema if it
 	 * matches a real libyang object (module or node)...
 	 */
 	if (cly_dir_type(dir) != CLY_DIR_NONE_TYPE)
-		return cly_schema_show_dir(dir, &show);
+		ret = cly_schema_show_dir(dir, &show);
 
 	/* ... search the highest level children pointing to a real libyang
 	 * object and show their corresponding schemas.
 	 */
-	return cly_dir_walk((struct cly_dir *)dir,
-	                    cly_schema_show_visit,
-	                    (void *)&show);
+	else
+		ret = cly_dir_walk((struct cly_dir *)dir,
+	                           cly_schema_show_visit,
+	                           (void *)&show);
+
+	cly_display_close_srepo(&show.display);
+
+	return ret;
 }
 
 static const struct cly_work_ops cly_schema_work_ops = {

@@ -21,6 +21,12 @@
  * Utilities
  ******************************************************************************/
 
+enum cly_color_setting {
+	CLY_ON_CLR_SET  = 0,
+	CLY_OFF_CLR_SET,
+	CLY_CLR_SET_NR,
+};
+
 /*
  * Note that by default, readline(3) installs its own SIGWINCH signal handler.
  * No need to handle this ourself unless we configure readline(3) otherwise.
@@ -49,33 +55,72 @@ cly_term_cols(const struct cly_context * context)
  * See terminfo(3NCURSES) man page for more infos.
  */
 static bool
-cly_term_has_colors(const struct cly_context * context)
+cly_term_has_colors(void)
 {
-	cly_assert_context(context);
+	int ret = -1;
 
-	if (context->isatty) {
-		int ret = -1;
+	if (setupterm(NULL, STDOUT_FILENO, &ret) || (ret != 1)) {
+		cly_warn("cannot setup terminal");
+		cly_talk("cannot setup terminal: color support disabled");
+		return false;
+	}
 
-		if (setupterm(NULL, STDOUT_FILENO, &ret) || (ret != 1)) {
-			cly_warn("cannot setup terminal");
-			cly_talk("cannot setup terminal: "
-			         "color support disabled");
-			return false;
+	ret = tigetnum("colors");
+	cly_assert(ret >= -1);
+	del_curterm(cur_term);
+
+	if (ret <= 1) {
+		cly_info("terminal has no color support");
+		return false;
+	}
+
+	return true;
+}
+
+static void
+cly_term_setup(struct cly_context *   context,
+               bool                   isatty,
+               enum cly_color_setting color)
+{
+	cly_assert(context);
+	cly_assert(color >= 0);
+	cly_assert(color <= CLY_CLR_SET_NR);
+
+	const char * term;
+
+	context->isatty = isatty;
+
+#define CLY_TERM_DFLT_TYPE "vt100"
+	term = secure_getenv("TERM");
+	if (!term ||
+	    (term[0] == '\0') ||
+	    (strnlen(term, CLY_TERM_SIZE_MAX) == CLY_TERM_SIZE_MAX)) {
+		if (setenv("TERM", CLY_TERM_DFLT_TYPE, 1)) {
+			cly_assert(errno != ENOMEM);
+			cly_abort();
 		}
 
-		ret = tigetnum("colors");
-		cly_assert(ret >= -1);
-		del_curterm(cur_term);
-
-		if (ret <= 1) {
-			cly_info("terminal has no color support");
-			return false;
-		}
-
-		return true;
+		context->term = CLY_TERM_DFLT_TYPE;
 	}
 	else
-		return false;
+		context->term = term;
+
+	switch (color) {
+	case CLY_ON_CLR_SET:
+		context->colored = true;
+		break;
+
+	case CLY_OFF_CLR_SET:
+		context->colored = false;
+		break;
+
+	case CLY_CLR_SET_NR:
+		context->colored = cly_term_has_colors();
+		break;
+
+	default:
+		cly_assert(0);
+	}
 }
 
 /******************************************************************************
@@ -467,12 +512,14 @@ cly_complete(struct cly_match * matches,
 }
 
 static int
-cly_init_context(struct cly_context * context,
-                 bool                 isatty,
-                 bool                 color,
-                 const char * const * style)
+cly_init_context(struct cly_context *   context,
+                 bool                   isatty,
+                 enum cly_color_setting color,
+                 const char * const *   style)
 {
 	cly_assert(context);
+	cly_assert(color >= 0);
+	cly_assert(color <= CLY_CLR_SET_NR);
 	cly_assert(style);
 
 	int err;
@@ -527,8 +574,7 @@ cly_init_context(struct cly_context * context,
 	context->wkcnt = 0;
 	cly_dir_init_root(&context->root);
 	context->cwd = &context->root;
-	context->isatty = isatty;
-	context->colored = color ? cly_term_has_colors(context) : false;
+	cly_term_setup(context, isatty, color);
 	context->style = context->colored ? style : NULL;
 
 	return SR_ERR_OK;
@@ -623,15 +669,20 @@ cly_setup_sigs(void)
 	usig_action(SIGHUP, &act, NULL);
 	usig_action(SIGQUIT, &act, NULL);
 	usig_action(SIGTERM, &act, NULL);
+
+	/* Disable SIGPIPE signal for pager pipe(7) accesses. */
+	usig_ignore(SIGPIPE, NULL);
 }
 
 static int
 cly_init(struct cly_context *           context,
          bool                           interactive,
-         bool                           color,
+         enum cly_color_setting         color,
          const struct elog_stdio_conf * logging)
 {
 	cly_assert(context);
+	cly_assert(color >= 0);
+	cly_assert(color <= CLY_CLR_SET_NR);
 	cly_assert(logging);
 
 	int  ret;
@@ -694,7 +745,7 @@ enum cly_mode_setting {
 struct cly_settings {
 	struct elog_stdio_conf log;
 	enum cly_mode_setting  mode;
-	bool                   color;
+	enum cly_color_setting color;
 	const char *           cmd;
 };
 
@@ -705,7 +756,7 @@ struct cly_settings {
 #endif /* defined(CONFIG_CLY_LOG) */
 
 #define CLY_USAGE_MSG \
-"Usage: %1$s [-h]" CLY_LOGLVL_USAGE " [-i|-c <COMMANDS>]\n" \
+"Usage: %1$s [-h] [-r <COLOR>]" CLY_LOGLVL_USAGE " [-i|-c <COMMANDS>]\n" \
 "Try `%1$s -h' for more information."
 
 static void
@@ -727,6 +778,30 @@ cly_usage(const char * format, ...)
 	        program_invocation_short_name);
 }
 
+static int
+cly_cmdln_parse_color(enum cly_color_setting * color, const char * argument)
+{
+	cly_assert(color);
+	cly_assert(argument);
+
+	if (!strcmp(argument, "auto")) {
+		*color = CLY_CLR_SET_NR;
+		return 0;
+	}
+	else if (!strcmp(argument, "on")) {
+		*color = CLY_ON_CLR_SET;
+		return 0;
+	}
+	else if (!strcmp(argument, "off")) {
+		*color = CLY_OFF_CLR_SET;
+		return 0;
+	}
+
+	cly_usage("'%s': invalid color mode", argument);
+
+	return -EINVAL;
+}
+
 #if defined(CONFIG_CLY_DEBUG)
 
 #define CLY_SEVERITY_DEBUG_HELP "|debug"
@@ -740,10 +815,9 @@ cly_usage(const char * format, ...)
 #if defined(CONFIG_CLY_LOG)
 
 #define CLY_LOGLVL_OPT_HELP \
-"    -l|--log-level[=]<SEVERITY> -- log message with severity <= SEVERITY\n"
+"    -l|--log-level[=]<SEVERITY>       -- log message with severity <= SEVERITY\n"
 
 #define CLY_SEVERITY_OPT_HELP \
-"Where:\n" \
 "    SEVERITY := emerg|alert|crit|err|warn|notice|info" \
 CLY_SEVERITY_DEBUG_HELP "\n"
 
@@ -762,8 +836,10 @@ CLY_SEVERITY_DEBUG_HELP "\n"
 "%1$s -h|--help                         -- this help message\n" \
 "\n" \
 "With OPTIONS:\n" \
-"    -n|--no-color               -- disable terminal coloring\n" \
+"    -r|--color[=]<COLOR>              -- setup coloring according to COLOR\n" \
 CLY_LOGLVL_OPT_HELP \
+"Where:\n" \
+"    COLOR    := auto|on|off\n" \
 CLY_SEVERITY_OPT_HELP \
 "With:\n" \
 "    COMMANDS -- a valid command string."
@@ -790,7 +866,7 @@ cly_parse_cmdln(struct cly_settings * settings,
 #endif /* defined(CONFIG_CLY_LOG) */
 
 	settings->mode = CLY_MODE_SET_NR;
-	settings->color = true;
+	settings->color = CLY_CLR_SET_NR;
 	settings->cmd = NULL;
 
 	while (true) {
@@ -798,6 +874,7 @@ cly_parse_cmdln(struct cly_settings * settings,
 		static const struct option opts[] = {
 			{ "command",     no_argument,       NULL, 'c' },
 			{ "interactive", no_argument,       NULL, 'i' },
+			{ "color",       required_argument, NULL, 'r' },
 #if defined(CONFIG_CLY_LOG)
 			{ "log-level",   required_argument, NULL, 'l' },
 #endif /* defined(CONFIG_CLY_LOG) */
@@ -805,7 +882,7 @@ cly_parse_cmdln(struct cly_settings * settings,
 			{ NULL,       0,                    NULL,  0 }
 		};
 
-		ret = getopt_long(argc, argv, ":cil:nh", opts, NULL);
+		ret = getopt_long(argc, argv, ":cil:r:h", opts, NULL);
 		if (ret < 0)
 			/* End of command line option parsing. */
 			break;
@@ -837,8 +914,10 @@ cly_parse_cmdln(struct cly_settings * settings,
 			break;
 #endif /* defined(CONFIG_CLY_LOG) */
 
-		case 'n':
-			settings->color = false;
+		case 'r':
+			ret = cly_cmdln_parse_color(&settings->color, optarg);
+			if (ret)
+				goto err;
 			break;
 
 		case 'h':
@@ -950,7 +1029,9 @@ main(int argc, char * const argv[])
 		                     ctx.colored,
 		                     cly_complete,
 		                     &ctx);
-		if (ret || cly_terminated)
+		if (ret)
+			goto fini;
+		if (cly_terminated)
 			goto fini_shell;
 
 		while (true) {

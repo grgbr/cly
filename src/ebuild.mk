@@ -40,7 +40,7 @@ cly-objs       := common.o \
                   cmd.o \
                   dir.o \
                   \
-                  pager.o \
+                  display.o \
                   table.o \
                   srepo_table.o \
                   show.o \
