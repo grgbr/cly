@@ -37,6 +37,16 @@ cly_srlog_cb(sr_log_level_t level, const char * message)
 	elog_log((struct elog *)&cly_logger, svrt, "%s", message);
 }
 
+static void
+cly_lylog_cb(LY_LOG_LEVEL level,
+             const char * message,
+             const char * data_path,
+             const char * schema_path,
+             uint64_t     line)
+{
+#warning Implement me! See log_vprintf() in log.c:573
+}
+
 void
 cly_init_log(const struct elog_stdio_conf * config)
 {
@@ -47,10 +57,13 @@ cly_init_log(const struct elog_stdio_conf * config)
 	sr_log_stderr(SR_LL_NONE);
 
 	/*
-	 * Install our logging callback. It will always be called for
+	 * Install our sysrepo logging callback. It will always be called for
 	 * every messages, regardless of any log level.
 	 */
 	sr_log_set_cb(cly_srlog_cb);
+
+	/* Install our libyang logging callback. */
+	ly_set_log_clb(cly_lylog_cb);
 
 	srepo_log_setup((struct elog *)&cly_logger);
 }
@@ -68,6 +81,9 @@ cly_init_log(const struct elog_stdio_conf * config __unused)
 {
 	/* Disable sysrepo / libyang logging entirely. */
 	sr_log_set_cb(NULL);
+
+	/* Disable libyang's logging of messages to standard error. */
+	ly_log_options(LY_LOSTORE_LAST);
 
 	srepo_log_setup(NULL);
 }
