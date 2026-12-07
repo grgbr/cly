@@ -11,7 +11,6 @@ TODO
    #. fix "less quit" command to prevent libyang from outputting the following
       debug log message: "libyang[0]: ly_write_: writing data failed (Broken
       pipe)"
-   #. ensure pager process is properly exited when parent cly exits
 
 #. set command
 

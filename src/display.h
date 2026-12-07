@@ -15,14 +15,8 @@ enum cly_display_mode {
 	cly_assert((_mode) >= 0); \
 	cly_assert((_mode) < CLY_DISPLAY_MODE_NR)
 
-struct cly_pager {
-	int   fd;
-	pid_t pid;
-};
-
 struct cly_display_stdio {
 	enum cly_display_mode mode;
-	struct cly_pager      pager;
 	FILE *                out;
 };
 
@@ -58,7 +52,6 @@ struct ly_out;
 
 struct cly_display_srepo {
 	enum cly_display_mode mode;
-	struct cly_pager      pager;
 	struct ly_out *       out;
 };
 
@@ -129,5 +122,8 @@ cly_display_createn_add_mode_parm(
 	const struct cly_arg_kword_term terminals[CLY_DISPLAY_MODE_NR],
 	struct cly_node *               cmd_or_arg)
 	__cly_nonull(1, 2, 3);
+
+extern void
+cly_display_kill(int signum);
 
 #endif /* _CLY_DISPLAY_H */

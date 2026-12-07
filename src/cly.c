@@ -11,7 +11,7 @@
 #include "discard.h"
 #include "exit.h"
 #include "quit.h"
-#include <utils/signal.h>
+#include "display.h"
 #include <srutils/srepo/data.h>
 #include <term.h>
 #include <getopt.h>
@@ -624,7 +624,9 @@ static const char * const cly_the_style[] = {
 	[CLY_ERROR_STYLE_KIND]   = CLY_BOLD_RED_COLOR
 };
 
-static sig_atomic_t cly_terminated;
+sig_atomic_t cly_ending = 0;
+sigset_t     cly_child_sigmask;
+sigset_t     cly_child_defsigs;
 
 static void
 cly_handle_intr(int signo __unused)
@@ -633,10 +635,11 @@ cly_handle_intr(int signo __unused)
 }
 
 static void
-cly_handle_term(int signo __unused)
+cly_handle_term(int signum)
 {
+	cly_ending = 1;
 	cly_shell_shutdown();
-	cly_terminated = 1;
+	cly_display_kill(signum);
 }
 
 static void
@@ -660,6 +663,17 @@ cly_setup_sigs(void)
 
 	/* Disable SIGPIPE signal for pager pipe(7) accesses. */
 	usig_ignore(SIGPIPE, NULL);
+
+	/*
+	 * Setup SIGCHLD to default disposition so that we may retrieve pager
+	 * child process status.
+	 */
+	usig_default(SIGCHLD, NULL);
+
+	cly_child_sigmask = act.sa_mask;
+
+	cly_child_defsigs = act.sa_mask;
+	usig_addset(&cly_child_defsigs, SIGPIPE);
 }
 
 static int
@@ -1019,7 +1033,7 @@ main(int argc, char * const argv[])
 		                     &ctx);
 		if (ret)
 			goto fini;
-		if (cly_terminated)
+		if (cly_ending)
 			goto fini_shell;
 
 		while (true) {
@@ -1055,7 +1069,7 @@ fini_shell:
 
 		struct cly_expr_blk eblk = CLY_EXPR_BLK_INIT(eblk);
 
-		if (cly_terminated)
+		if (cly_ending)
 			goto fini;
 
 		ret = cly_expr_blk_parse_line(&eblk, cly_strdup(sets.cmd));

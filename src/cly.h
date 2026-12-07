@@ -230,4 +230,58 @@ cly_sched_work(struct cly_context * context, struct cly_work * work)
 	return 0;
 }
 
+/******************************************************************************
+ * Signal handling.
+ ******************************************************************************/
+
+#include <utils/signal.h>
+
+extern sig_atomic_t cly_ending;
+extern sigset_t     cly_child_sigmask;
+extern sigset_t     cly_child_defsigs;
+
+/* Tell wether cly has been requested to shutdown or not. */
+static inline
+bool
+cly_isending(void)
+{
+	return !!cly_ending;
+}
+
+/*
+ * Disable / block signals that may interfere with the pager child processs
+ * pawning logic.
+ */
+static inline __cly_nonull(1)
+void
+cly_block_child_sigs(sigset_t * old)
+{
+	cly_assert(old);
+
+	usig_procmask(SIG_SETMASK, &cly_child_sigmask, old);
+}
+
+/*
+ * Restore blocked signals given as `old' argument.
+ */
+static inline __cly_nonull(1)
+void
+cly_unblock_child_sigs(const sigset_t * old)
+{
+	cly_assert(old);
+
+	usig_procmask(SIG_SETMASK, old, NULL);
+}
+
+/*
+ * Setup pager child process signals to default disposition.
+ * Call this just before pager process execve(2) so that signals ignored by cly
+ * may be restored to default disposition for pager child process.
+ */
+static inline void
+cly_restore_child_defsigs(void)
+{
+	usig_default_set(&cly_child_defsigs);
+}
+
 #endif /* _CLY_H */
