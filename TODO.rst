@@ -6,12 +6,6 @@
 TODO
 ####
 
-#. pager:
-
-   #. fix "less quit" command to prevent libyang from outputting the following
-      debug log message: "libyang[0]: ly_write_: writing data failed (Broken
-      pipe)"
-
 #. set command
 
    #. fix completion for multiple attributes

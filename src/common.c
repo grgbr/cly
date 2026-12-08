@@ -2,6 +2,18 @@
 
 bool cly_isinteract = false;
 
+static void
+cly_inhibit_log(void)
+{
+	/* Disable sysrepo / libyang logging entirely. */
+	sr_log_set_cb(NULL);
+
+	/* Disable libyang's logging of messages to standard error. */
+	ly_log_options(LY_LOSTORE_LAST);
+
+	srepo_log_setup(NULL);
+}
+
 #if defined(CONFIG_CLY_LOG)
 
 struct elog_stdio cly_logger;
@@ -34,7 +46,7 @@ cly_srlog_cb(sr_log_level_t level, const char * message)
 		return;
 	}
 
-	elog_log((struct elog *)&cly_logger, svrt, "%s", message);
+	elog_log((struct elog *)&cly_logger, svrt, "sysrepo: %s", message);
 }
 
 static void
@@ -44,28 +56,84 @@ cly_lylog_cb(LY_LOG_LEVEL level,
              const char * schema_path,
              uint64_t     line)
 {
-#warning Implement me! See log_vprintf() in log.c:573
+	cly_assert(message);
+
+	enum elog_severity svrt;
+
+	switch (level) {
+	case LY_LLERR:
+		svrt = ELOG_WARNING_SEVERITY;
+		break;
+	case LY_LLWRN:
+		svrt = ELOG_NOTICE_SEVERITY;
+		break;
+	case LY_LLVRB:
+		svrt = ELOG_INFO_SEVERITY;
+		break;
+	case LY_LLDBG:
+		svrt = ELOG_DEBUG_SEVERITY;
+		break;
+	default:
+		cly_assert(0);
+		return;
+	}
+
+	if (data_path || schema_path || line) {
+		char ln[21];
+
+		if (line) {
+			int ret __unused;
+
+			ret = sprintf(ln, "%" PRIu64, line);
+			cly_assert(ret > 0);
+			cly_assert((size_t)ret < sizeof(ln));
+		}
+		else
+			ln[0] = '\0';
+
+		elog_log((struct elog *)&cly_logger,
+		         svrt,
+		         "libyang: [%s%s%s%s%s%s%s%s]: %s",
+		         data_path ? "data:" : "",
+		         data_path ? data_path : "",
+		         data_path ? "|" : "",
+		         schema_path ? "schema:" : "",
+		         schema_path ? schema_path : "",
+		         schema_path ? "|" : "",
+		         line ? "line:" : "",
+		         line ? ln : "",
+		         message);
+	}
+	else
+		elog_log((struct elog *)&cly_logger,
+		         svrt,
+		         "libyang: %s",
+		         message);
 }
 
 void
 cly_init_log(const struct elog_stdio_conf * config)
 {
-	/* Setup our internal logger. */
-	elog_init_stdio(&cly_logger, config);
+	if (config->super.severity >= 0) {
+		/* Setup our internal logger. */
+		elog_init_stdio(&cly_logger, config);
 
-	/* Disable all internal sysrepo / libyang logging messages... */
-	sr_log_stderr(SR_LL_NONE);
+		/* Disable all internal sysrepo / libyang logging messages... */
+		sr_log_stderr(SR_LL_NONE);
 
-	/*
-	 * Install our sysrepo logging callback. It will always be called for
-	 * every messages, regardless of any log level.
-	 */
-	sr_log_set_cb(cly_srlog_cb);
+		/*
+		 * Install our sysrepo logging callback. It will always be
+		 * called for every messages, regardless of any log level.
+		 */
+		sr_log_set_cb(cly_srlog_cb);
 
-	/* Install our libyang logging callback. */
-	ly_set_log_clb(cly_lylog_cb);
+		/* Install our libyang logging callback. */
+		ly_set_log_clb(cly_lylog_cb);
 
-	srepo_log_setup((struct elog *)&cly_logger);
+		srepo_log_setup((struct elog *)&cly_logger);
+	}
+	else
+		cly_inhibit_log();
 }
 
 void
@@ -79,13 +147,7 @@ cly_fini_log(void)
 void
 cly_init_log(const struct elog_stdio_conf * config __unused)
 {
-	/* Disable sysrepo / libyang logging entirely. */
-	sr_log_set_cb(NULL);
-
-	/* Disable libyang's logging of messages to standard error. */
-	ly_log_options(LY_LOSTORE_LAST);
-
-	srepo_log_setup(NULL);
+	cly_inhibit_log();
 }
 
 #endif /* defined(CONFIG_CLY_LOG) */

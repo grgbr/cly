@@ -153,9 +153,9 @@ cly_fini_log(void)
 
 #else  /* defined(CONFIG_CLY_DEBUG) */
 
-#define cly_debug(_format, ...)
-#define cly_scn_debug(_node, _format, ...)
-#define cly_dtn_debug(_node, _format, ...)
+#define cly_debug(_format, ...)            do {} while(0)
+#define cly_scn_debug(_node, _format, ...) do {} while(0)
+#define cly_dtn_debug(_node, _format, ...) do {} while(0)
 
 #endif /* defined(CONFIG_CLY_DEBUG) */
 

@@ -780,6 +780,31 @@ cly_usage(const char * format, ...)
 	        program_invocation_short_name);
 }
 
+#if defined(CONFIG_CLY_LOG)
+
+static int
+cly_parse_cmdln_logopt(struct elog_parse *      context,
+                       struct elog_stdio_conf * config,
+                       const char *             argument)
+{
+	if (!strcmp(argument, "none")) {
+		config->super.severity = -1;
+		return 0;
+	}
+
+	if (!strcmp(argument, "dflt"))
+		return 0;
+
+	if (!elog_parse_stdio_severity(context, config, argument))
+		return 0;
+
+	cly_usage("log-level %s", context->error);
+
+	return -EINVAL;
+}
+
+#endif /* defined(CONFIG_CLY_LOG) */
+
 static int
 cly_cmdln_parse_color(enum cly_color_setting * color, const char * argument)
 {
@@ -820,7 +845,7 @@ cly_cmdln_parse_color(enum cly_color_setting * color, const char * argument)
 "    -l|--log-level[=]<SEVERITY>       -- log message with severity <= SEVERITY\n"
 
 #define CLY_SEVERITY_OPT_HELP \
-"    SEVERITY := emerg|alert|crit|err|warn|notice|info" \
+"    SEVERITY := none|dflt|emerg|alert|crit|err|warn|notice|info" \
 CLY_SEVERITY_DEBUG_HELP "\n"
 
 #else  /* !(defined(CONFIG_CLY_LOG) */
@@ -906,13 +931,10 @@ cly_parse_cmdln(struct cly_settings * settings,
 
 #if defined(CONFIG_CLY_LOG)
 		case 'l':
-			ret = elog_parse_stdio_severity(&ctx,
-			                                &settings->log,
-			                                optarg);
-			if (ret) {
-				cly_usage("log-level %s", ctx.error);
+			if (cly_parse_cmdln_logopt(&ctx,
+			                           &settings->log,
+			                           optarg))
 				goto err;
-			}
 			break;
 #endif /* defined(CONFIG_CLY_LOG) */
 
