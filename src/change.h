@@ -4,6 +4,7 @@
 #include "common.h"
 
 struct cly_cmd;
+struct cly_key_preds;
 struct lysc_node;
 
 /******************************************************************************
@@ -45,64 +46,6 @@ cly_change_path_fini(struct cly_change_path * path)
 }
 
 /******************************************************************************
- * Change (x)path predicates handling.
- ******************************************************************************/
-
-struct cly_change_key {
-	const struct lysc_node * scn;
-	const char *             val;
-};
-
-#define cly_change_assert_key(_key) \
-	cly_assert(_key); \
-	cly_assert((_key)->scn); \
-	cly_assert((_key)->val)
-
-struct cly_change_preds {
-	unsigned int          cnt;
-	unsigned int          nr;
-	struct cly_change_key keys[];
-};
-
-#define CLY_CHANGE_PRED_NR \
-	(CLY_CHANGE_PATH_MAX / SREPO_XPATH_NODE_SIZE)
-#if CLY_CHANGE_PRED_NR < 1
-#error Invalid maximum number of predicates !
-#endif /* CLY_CHANGE_PRED_NR < 1 */
-
-#define cly_change_assert_preds(_preds) \
-	cly_assert(_preds); \
-	cly_assert((_preds)->nr <= CLY_CHANGE_PRED_NR); \
-	cly_assert((_preds)->cnt <= (_preds)->nr)
-
-static inline
-bool
-cly_change_preds_full(const struct cly_change_preds * predicates)
-{
-	cly_change_assert_preds(predicates);
-
-	return predicates->cnt == predicates->nr;
-}
-
-extern int
-cly_change_push_pred(struct cly_change_preds * predicates,
-                     const struct lysc_node *  node,
-                     const char *              value)
-	__cly_nonull(1, 2, 3) __warn_result;
-
-extern struct cly_change_preds *
-cly_change_create_preds(unsigned int nr);
-
-static inline
-void
-cly_change_destroy_preds(struct cly_change_preds * predicates)
-{
-	cly_change_assert_preds(predicates);
-
-	cly_free(predicates);
-}
-
-/******************************************************************************
  * Batch of changes handling.
  ******************************************************************************/
 
@@ -134,7 +77,17 @@ struct cly_change_batch {
 	struct cly_change changes[];
 };
 
+/*
+ * Make sure that CLY_CHANGE_BATCH_NR may be encoded using a positive signed
+ * integer so that cly_set_createn_add_keys(), cly_set_createn_add_parms()
+ * cly_add_createn_add_keys(), cly_add_createn_add_parms(),
+ * cly_del_createn_add_keys() and cly_del_createn_add_parms()
+ * may return a consistent number of possible changes.
+ */
 #define CLY_CHANGE_BATCH_NR (128U)
+#if CLY_CHANGE_BATCH_NR > INT_MAX
+#error Maximum number of changes too large !
+#endif
 
 #define cly_change_assert_batch(_batch) \
 	cly_assert(_batch); \
@@ -186,7 +139,7 @@ cly_change_exec_batch(const struct cly_change_batch * batch,
 extern int
 cly_change_exec_list_batch(const struct cly_change_batch * batch,
                            const struct cly_change_path *  path,
-                           const struct cly_change_preds * predicates,
+                           const struct cly_key_preds *    predicates,
                            sr_session_ctx_t *              session,
                            const struct cly_cmd *          command)
 	__cly_nonull(1, 2, 3, 4, 5) __warn_result;

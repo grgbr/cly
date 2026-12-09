@@ -1,17 +1,8 @@
 #include "set.h"
-#include "change.h"
+#include "key.h"
 #include "cly.h"
 #include "edit.h"
 #include <srutils/srepo/data.h>
-
-/*
- * Make sure that CLY_CHANGE_BATCH_NR may be encoded using a positive signed
- * integer so that cly_set_createn_add_keys() and cly_set_createn_add_parms()
- * may return a consistent number of possible changes.
- */
-#if CLY_CHANGE_BATCH_NR > INT_MAX
-#error Maximum number of changes too large !
-#endif
 
 struct cly_set_cmd {
 	struct cly_cmd super;
@@ -52,14 +43,14 @@ struct cly_set_list_cmd {
 	cly_change_path_assert(&(_cmd)->path)
 
 struct cly_set_list_work {
-	struct cly_set_work       super;
-	struct cly_change_preds * preds;
+	struct cly_set_work    super;
+	struct cly_key_preds * preds;
 };
 
 #define cly_set_assert_list_work(_wk) \
 	cly_assert(_wk); \
 	cly_set_assert_work(&(_wk)->super); \
-	cly_change_assert_preds((_wk)->preds)
+	cly_key_assert_preds((_wk)->preds)
 
 /******************************************************************************
  * Set commands work
@@ -753,229 +744,35 @@ err:
  * Yang list key argument
  ******************************************************************************/
 
-#include "arg.h"
-
-struct cly_arg_key {
-	struct cly_arg                super;
-	const struct lysc_node_leaf * leaf;
-};
-
-#define cly_arg_assert_key(_key) \
-	cly_assert(_key); \
-	cly_arg_assert(&(_key)->super); \
-	cly_assert((_key)->leaf); \
-	cly_assert(srepo_sch_is_key((const struct lysc_node *)((_key)->leaf)))
-
 static int
-cly_arg_parse_key(const struct cly_arg * argument,
-                  const struct cly_cmd * command,
-                  const struct cly_dir * directory __unused,
-                  struct cly_context *   context __unused,
-                  int                    argc __unused,
-                  const char * const     argv[],
-                  void *                 data)
+cly_set_parse_key_arg(const struct cly_arg * argument,
+                      const struct cly_cmd * command,
+                      const struct cly_dir * directory __unused,
+                      struct cly_context *   context __unused,
+                      int                    argc __unused,
+                      const char * const     argv[],
+                      void *                 data)
 {
-	cly_arg_assert_key((const struct cly_arg_key *)argument);
+	cly_assert(argument);
 	cly_cmd_assert(command);
 	cly_dir_assert(directory);
 	cly_assert_context(context);
 	cly_assert(argc >= 1);
+	cly_assert(argv);
 	cly_assert(argv[0]);
 	cly_assert(strnlen(argv[0], CLY_ARG_MAX) < CLY_ARG_MAX);
 
-	const struct cly_arg_key * key = (const struct cly_arg_key *)argument;
-	const char *               str = argv[0];
-	size_t                     len;
-	struct cly_set_list_work * wk = data;
-
-	if (cly_change_preds_full(wk->preds)) {
-		cly_cmd_talk(command, "too many key arguments");
-		return -E2BIG;
-	}
-
-#warning Implement key value help and display it in case of error
-	len = strlen(str);
-	if (!len) {
-		/*
-		 * As stated into section 7.8.2 `The list's "key" Statement' of
-		 * RFC 7950, all key values MUST be present when specifying a
-		 * configuration list entry.
-		 * In addition, `default' and `mandatory' YANG statements are
-		 * ignored when specified within list key definitions.
-		 */
-		cly_cmd_talk(command,
-		             "missing %s key value",
-		             srepo_sch_node_name((const struct lysc_node *)
-		                                 key->leaf));
-			return -EINVAL;
-	}
-	else {
-		sr_error_t err;
-		int        ret;
-
-		err = srepo_sch_validate_value((const struct lysc_node *)
-		                               key->leaf,
-		                               str,
-		                               len,
-		                               NULL);
-		if (err != SR_ERR_OK) {
-			cly_cmd_talk(command,
-				"'%s': invalid %s key value",
-				str,
-				srepo_sch_node_name(
-					(const struct lysc_node *)key->leaf));
-			return -EINVAL;
-		}
-
-		ret = cly_change_push_pred(wk->preds,
-		                           (const struct lysc_node *)key->leaf,
-		                           str);
-		if (ret) {
-			cly_assert(ret == -EEXIST);
-			cly_cmd_talk(
-				command,
-				"duplicate %s key value",
-				srepo_sch_node_name(
-					(const struct lysc_node *)key->leaf));
-			return -EEXIST;
-		}
-	}
-
-	return 1;
+	return cly_key_parse_arg(argument,
+	                         command,
+	                         argc,
+	                         argv,
+	                         ((struct cly_set_list_work *)data)->preds);
 }
 
-struct cly_arg_key_compl {
-	const char *       word;
-	size_t             len;
-	struct cly_match * matches;
+static const struct cly_arg_ops cly_set_key_arg_ops = {
+	.parse    = cly_set_parse_key_arg,
+	.complete = cly_key_complete_arg
 };
-
-#define cly_arg_key_assert_compl(_compl) \
-	cly_assert(_compl); \
-	cly_assert(!(_compl)->len || (_compl)->word); \
-	cly_match_assert((_compl)->matches)
-
-static sr_error_t
-cly_arg_process_key_compl(sr_session_ctx_t *      session __unused,
-                          const char *            path __unused,
-                          const struct lyd_node * entry,
-                          void *                  data)
-{
-	cly_assert(session);
-	cly_assert(path);
-	cly_assert(entry);
-	cly_arg_key_assert_compl((const struct cly_arg_key_compl *)data);
-
-	const struct cly_arg_key_compl * compl = data;
-	const char *                     val = srepo_dat_node_as_str(entry);
-	size_t                           len = val ? strlen(val) : 0;
-
-	if (compl->len <= len) {
-		if (!compl->len || !memcmp(compl->word, val, compl->len)) {
-			char * v = cly_strdup(val);
-
-			/*
-			 * Give ownership of `name' to `matches'. Allocated
-			 * string ownership will be transfered from `matches' to
-			 * readline(3) by cly_shell_complete().
-			 * Readline(3) will free(3) it at completion process
-			 * termination time.
-			 */
-			cly_match_push(compl->matches, v);
-		}
-	}
-
-	return SR_ERR_OK;
-}
-
-static void
-cly_arg_complete_key_values(const struct cly_arg_key * key,
-                            struct cly_context *       context,
-                            const char *               word,
-                            size_t                     length,
-                            struct cly_match *         matches)
-{
-	cly_arg_assert_key(key);
-	cly_assert_context(context);
-	cly_match_assert(matches);
-
-	if (cly_edit_ison(context)) {
-		char *                         path;
-		const struct cly_arg_key_compl compl = {
-			.word    = word,
-			.len     = length,
-			.matches = matches
-		};
-
-		path = srepo_sch_node_path((const struct lysc_node *)key->leaf);
-		srepo_dat_loadn_iter(cly_cand_session(context),
-		                     path,
-		                     1,
-		                     0,
-		                     cly_arg_process_key_compl,
-		                     (void *)&compl);
-		srepo_free(path);
-	}
-}
-
-static void
-cly_arg_complete_key(const struct cly_arg * argument,
-                     const struct cly_cmd * command __unused,
-                     const struct cly_dir * directory __unused,
-                     struct cly_context *   context,
-                     const char *           word,
-                     size_t                 length,
-                     int                    argc __unused,
-                     const char * const     argv[] __unused,
-                     struct cly_match *     matches)
-{
-	cly_arg_assert_key((const struct cly_arg_key *)argument);
-	cly_cmd_assert(command);
-	cly_dir_assert(directory);
-	cly_assert_context(context);
-	cly_match_assert(matches);
-
-	const struct cly_arg_key * key = (const struct cly_arg_key *)argument;
-
-	/* if ! already completed */
-	cly_arg_complete_key_values(key, context, word, length, matches);
-}
-
-static const struct cly_arg_ops cly_arg_key_ops = {
-	.parse    = cly_arg_parse_key,
-	.complete = cly_arg_complete_key
-};
-
-static void
-cly_arg_create_key(struct cly_arg_key **         argument,
-                   const struct lysc_node_leaf * leaf)
-{
-	cly_assert(argument);
-	cly_assert(leaf);
-
-	struct cly_arg_key * arg;
-
-	arg = (struct cly_arg_key *)
-	      cly_arg_create(sizeof(*arg), &cly_arg_key_ops);
-	cly_assert(arg);
-
-	arg->leaf = leaf;
-
-	*argument = arg;
-}
-
-static void
-cly_arg_createn_add_key(struct cly_arg_key **         argument,
-                        const struct lysc_node_leaf * leaf,
-                        struct cly_node *             cmd_or_arg)
-{
-	cly_assert(argument);
-	cly_assert(leaf);
-	cly_node_assert(cmd_or_arg);
-
-	cly_arg_create_key(argument, leaf);
-	cly_node_add_child(cmd_or_arg, *(struct cly_node **)argument);
-}
 
 /******************************************************************************
  * List `set' work
@@ -1018,7 +815,7 @@ cly_set_release_list_work(struct cly_work * work)
 {
 	cly_set_assert_list_work((struct cly_set_list_work *)work);
 
-	cly_change_destroy_preds(((struct cly_set_list_work *)work)->preds);
+	cly_key_destroy_preds(((struct cly_set_list_work *)work)->preds);
 	cly_set_release_work(work);
 }
 
@@ -1033,7 +830,7 @@ cly_set_create_list_work(unsigned int           pred_nr,
                          const struct cly_cmd * command)
 {
 	cly_assert(pred_nr);
-	cly_assert(pred_nr <= CLY_CHANGE_PRED_NR);
+	cly_assert(pred_nr <= CLY_KEY_PRED_NR);
 	cly_assert(change_nr);
 	cly_assert(change_nr <= CLY_CHANGE_BATCH_NR);
 	cly_cmd_assert(command);
@@ -1049,7 +846,7 @@ cly_set_create_list_work(unsigned int           pred_nr,
 	wk->super.changes = cly_change_create_batch(change_nr);
 	cly_assert(wk->super.changes);
 
-	wk->preds = cly_change_create_preds(pred_nr);
+	wk->preds = cly_key_create_preds(pred_nr);
 	cly_assert(wk->preds);
 
 	return wk;
@@ -1092,7 +889,7 @@ cly_set_parse_list_cmd(const struct cly_cmd * command,
 	if (ret < 0)
 		goto destroy;
 
-	if (!cly_change_preds_full(wk->preds)) {
+	if (!cly_key_preds_full(wk->preds)) {
 		cly_cmd_talk(command, "missing key argument(s)");
 		ret = -EINVAL;
 		goto destroy;
@@ -1166,87 +963,6 @@ static const struct cly_cmd_ops cly_set_cmd_list_ops = {
 	.fini     = cly_set_fini_list_cmd
 };
 
-static bool
-cly_set_filter_key_leaf(const struct lysc_node * node)
-{
-	cly_assert(node);
-
-	if (srepo_sch_node_type(node) != LYS_LEAF)
-		return false;
-
-	if (srepo_sch_conf_flags(node) != LYS_CONFIG_W)
-		return false;
-
-	if (srepo_sch_status_flags(node) &
-	    (LYS_STATUS_OBSLT | LYS_STATUS_DEPRC))
-		return false;
-
-	if (!srepo_sch_is_key(node))
-		return false;
-
-	return true;
-}
-
-static int
-cly_set_createn_add_keys(struct cly_cmd *         command,
-                         struct cly_change_path * path,
-                         const struct lysc_node * node)
-{
-	cly_cmd_assert(command);
-	cly_assert(path);
-	cly_assert(node);
-	cly_assert((srepo_sch_node_type(node) == LYS_LIST) ||
-	           (srepo_sch_node_type(node) == LYS_CONTAINER));
-
-	const struct lysc_node * list;
-	unsigned int             n;
-	const struct lysc_node * leaf;
-	unsigned int             cnt = 0;
-
-	if (cly_change_path_init_from_node(path, node)) {
-		cly_scn_debug(node,
-		              "'%s' list set command creation ignored: "
-		              "unexpected schema node path",
-		              command->name);
-		return -ENOENT;
-	}
-
-	cly_change_path_foreach(path, n, list) {
-		if (srepo_sch_node_type(list) == LYS_LIST) {
-			srepo_sch_foreach_child(list, leaf) {
-				if (cly_set_filter_key_leaf(leaf)) {
-					struct cly_arg_key * key;
-
-					cly_assert(cnt <= CLY_CHANGE_PRED_NR);
-					if (cnt == CLY_CHANGE_PRED_NR)
-						goto ovrfl;
-
-					cly_arg_createn_add_key(
-						&key,
-						(struct lysc_node_leaf *)leaf,
-						(struct cly_node *)command);
-
-					cnt++;
-				}
-			}
-		}
-	}
-	cly_assert(n);
-
-	if (cnt)
-		return (int)cnt;
-
-	return -ENOENT;
-
-ovrfl:
-	cly_scn_err(list,
-	            "cannot create list set command '%s': "
-	            "too many available schema keys",
-	            command->name);
-
-	return -EOVERFLOW;
-}
-
 static int
 cly_set_create_list_cmd(struct cly_set_list_cmd ** command,
                         struct cly_dir *           directory,
@@ -1274,7 +990,10 @@ cly_set_create_list_cmd(struct cly_set_list_cmd ** command,
 	                     name,
 	                     &cly_set_cmd_list_ops);
 
-	ret = cly_set_createn_add_keys((struct cly_cmd *)cmd, &cmd->path, node);
+	ret = cly_key_createn_add_args((struct cly_cmd *)cmd,
+	                               &cly_set_key_arg_ops,
+	                               &cmd->path,
+	                               node);
 	cly_assert(ret);
 	if (ret < 0)
 		goto destroy;

@@ -1,4 +1,5 @@
 #include "change.h"
+#include "key.h"
 #include "cmd.h"
 #include <srutils/srepo/data.h>
 #include <limits.h>
@@ -10,78 +11,6 @@
  */
 #error Srepo maximum path size unsupported !
 #endif /* SREPO_XPATH_SIZE > SSIZE_MAX */
-
-/******************************************************************************
- * Change (x)path predicates handling.
- ******************************************************************************/
-
-#if defined(CONFIG_CLY_ASSERT)
-
-static
-unsigned int
-cly_change_preds_count(const struct cly_change_preds * predicates)
-{
-	cly_change_assert_preds(predicates);
-
-	return predicates->cnt;
-}
-
-#endif /* defined(CONFIG_CLY_ASSERT) */
-
-static const struct cly_change_key *
-cly_change_peek_pred(const struct cly_change_preds * predicates,
-                     unsigned int                    index)
-{
-	cly_change_assert_preds(predicates);
-	cly_assert(index <= predicates->cnt);
-
-	return (index < predicates->cnt) ? &predicates->keys[index] : NULL;
-}
-
-int
-cly_change_push_pred(struct cly_change_preds * predicates,
-                     const struct lysc_node *  node,
-                     const char *              value)
-{
-	cly_change_assert_preds(predicates);
-	cly_assert(predicates->cnt < predicates->nr);
-	cly_assert(node);
-	cly_assert(value);
-
-	struct cly_change_key * key;
-	unsigned int            k;
-
-	for (k = 0; k < predicates->cnt; k++) {
-		if (predicates->keys[k].scn == node)
-			return -EEXIST;
-	}
-
-	cly_assert(k == predicates->cnt);
-	predicates->cnt = k + 1;
-
-	key = &predicates->keys[k];
-	key->scn = node;
-	key->val = value;
-
-	return 0;
-}
-
-struct cly_change_preds *
-cly_change_create_preds(unsigned int nr)
-{
-	cly_assert(nr);
-	cly_assert(nr <= CLY_CHANGE_PRED_NR);
-
-	struct cly_change_preds * preds;
-
-	preds = cly_malloc(sizeof(*preds) + (nr * sizeof(preds->keys[0])));
-	cly_assert(preds);
-
-	preds->cnt = 0;
-	preds->nr = nr;
-
-	return preds;
-}
 
 /******************************************************************************
  * Change (x)path handling.
@@ -285,16 +214,16 @@ cly_change_fill_path_pred(char *                    path,
 
 static
 int
-cly_change_path_make_with_preds(char **                         data_path,
-                                const struct cly_change_path *  change_path,
-                                const struct cly_change_preds * predicates)
+cly_change_path_make_with_preds(char **                        data_path,
+                                const struct cly_change_path * change_path,
+                                const struct cly_key_preds *   predicates)
 {
 	cly_assert(data_path);
 	cly_change_path_assert(change_path);
 	cly_assert(cly_change_path_count(change_path));
-	cly_change_assert_preds(predicates);
-	cly_assert(cly_change_preds_count(predicates));
-	cly_assert(cly_change_preds_full(predicates));
+	cly_key_assert_preds(predicates);
+	cly_assert(cly_key_preds_count(predicates));
+	cly_assert(cly_key_preds_full(predicates));
 
 	char *                    pth;
 	char *                    str;
@@ -321,9 +250,9 @@ cly_change_path_make_with_preds(char **                         data_path,
 
 		if (srepo_sch_node_type(node) == LYS_LIST) {
 			while (true) {
-				const struct cly_change_key * key;
+				const struct cly_key * key;
 
-				key = cly_change_peek_pred(predicates, k);
+				key = cly_key_peek_pred(predicates, k);
 				if (!key ||
 				    srepo_sch_node_parent(key->scn) != node)
 					break;
@@ -349,7 +278,7 @@ cly_change_path_make_with_preds(char **                         data_path,
 	cly_assert(sz);
 	cly_assert(sz < SREPO_XPATH_SIZE);
 	cly_assert(k);
-	cly_assert(k == cly_change_preds_count(predicates));
+	cly_assert(k == cly_key_preds_count(predicates));
 	*str = '\0';
 	*data_path = pth;
 
@@ -521,7 +450,7 @@ discard:
 int
 cly_change_exec_list_batch(const struct cly_change_batch * batch,
                            const struct cly_change_path *  path,
-                           const struct cly_change_preds * predicates,
+                           const struct cly_key_preds *    predicates,
                            sr_session_ctx_t *              session,
                            const struct cly_cmd *          command)
 {
@@ -529,8 +458,8 @@ cly_change_exec_list_batch(const struct cly_change_batch * batch,
 	cly_assert(batch->cnt);
 	cly_change_path_assert(path);
 	cly_assert(cly_change_path_count(path));
-	cly_change_assert_preds(predicates);
-	cly_assert(cly_change_preds_full(predicates));
+	cly_key_assert_preds(predicates);
+	cly_assert(cly_key_preds_full(predicates));
 	cly_assert(session);
 	cly_assert((srepo_session_dstore(session) == SR_DS_RUNNING) ||
 	           (srepo_session_dstore(session) == SR_DS_CANDIDATE));

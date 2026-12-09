@@ -12,6 +12,8 @@ TODO
    #. bits schema leaves support
    #. listleaf schema leaves support
 
+#. Complete choice support
+
 #. enhance completion support
 
    #. rationalize completion character handling
