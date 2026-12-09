@@ -882,12 +882,6 @@ cly_arg_process_key_compl(sr_session_ctx_t *      session __unused,
 			 * termination time.
 			 */
 			cly_match_push(compl->matches, v);
-
-			/*
-			 * Disable appending the completion character after a
-			 * selected match.
-			 */
-			cly_shell_suppress_complete_char();
 		}
 	}
 
@@ -1306,9 +1300,9 @@ destroy:
 }
 
 int
-cly_set_make_list_cmd(struct cly_dir *           directory,
-                      const struct lysc_node *   node,
-                      const char *               name)
+cly_set_make_list_cmd(struct cly_dir *         directory,
+                      const struct lysc_node * node,
+                      const char *             name)
 {
 	cly_dir_assert(directory);
 	cly_assert(node);
