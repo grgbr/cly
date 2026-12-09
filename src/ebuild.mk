@@ -46,6 +46,7 @@ cly-objs       := common.o \
                   show.o \
                   key.o \
                   change.o \
+                  leaf.o \
                   set.o \
                   \
                   list.o \

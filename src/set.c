@@ -1,5 +1,6 @@
 #include "set.h"
 #include "key.h"
+#include "leaf.h"
 #include "cly.h"
 #include "edit.h"
 #include <srutils/srepo/data.h>
@@ -133,28 +134,16 @@ cly_set_destroy_work(struct cly_set_work * work)
  * Yang leaf parameter argument
  ******************************************************************************/
 
-#include "arg.h"
-
-struct cly_arg_leaf_parm {
-	struct cly_arg_parm           super;
-	const struct lysc_node_leaf * leaf;
-};
-
-#define cly_arg_assert_leaf_parm(_parm) \
-	cly_assert(_parm); \
-	cly_arg_assert_parm(&(_parm)->super); \
-	cly_assert((_parm)->leaf)
-
 static int
-cly_arg_parse_leaf_parm(const struct cly_arg * argument,
-                        const struct cly_cmd * command,
-                        const struct cly_dir * directory __unused,
-                        struct cly_context *   context __unused,
-                        int                    argc __unused,
-                        const char * const     argv[],
-                        void *                 data)
+cly_set_parse_parm(const struct cly_arg * argument,
+                   const struct cly_cmd * command,
+                   const struct cly_dir * directory __unused,
+                   struct cly_context *   context __unused,
+                   int                    argc __unused,
+                   const char * const     argv[],
+                   void *                 data)
 {
-	cly_arg_assert_leaf_parm((const struct cly_arg_leaf_parm *)argument);
+	cly_leaf_assert_parm((const struct cly_leaf_parm *)argument);
 	cly_cmd_assert(command);
 	cly_dir_assert(directory);
 	cly_assert_context(context);
@@ -162,358 +151,17 @@ cly_arg_parse_leaf_parm(const struct cly_arg * argument,
 	cly_assert(argv[0]);
 	cly_assert(strnlen(argv[0], CLY_ARG_MAX) < CLY_ARG_MAX);
 
-	const struct cly_arg_leaf_parm * parm =
-		(const struct cly_arg_leaf_parm *)argument;
-	const char *                     str = argv[0];
-	size_t                           len;
-	struct cly_set_work *            wk = data;
-	int                              ret;
-
-	if (cly_change_batch_full(wk->changes)) {
-		cly_cmd_talk(command, "too many arguments");
-		return -E2BIG;
-	}
-
-	len = strcspn(str, "=");
-	if ((len != parm->super.len) ||
-	    (str[len] != '=') ||
-	    memcmp(str, parm->super.name, parm->super.len))
-		return 0;
-
-#warning Implement leaf value help and display it in case of error
-	str = &str[len + 1];
-	len = strlen(str);
-	if (!len) {
-		if (srepo_sch_is_key((const struct lysc_node *)parm->leaf) ||
-		    srepo_sch_is_mandatory((const struct lysc_node *)
-		                           parm->leaf)) {
-			cly_cmd_talk(command,
-			             "missing %s parameter value",
-			             parm->super.name);
-			return -EINVAL;
-		}
-
-		ret = cly_change_push_batch(wk->changes,
-		                            CLY_DELETE_CHANGE_TYPE,
-		                            (const struct lysc_node *)
-		                            parm->leaf,
-		                            NULL);
-	}
-	else if (!strcmp(str, "default")) {
-		if (srepo_sch_is_key((const struct lysc_node *)parm->leaf) ||
-		    !srepo_sch_leaf_dflt(parm->leaf)) {
-			cly_cmd_talk(command,
-			             "%s parameter has no default value",
-			             parm->super.name);
-			return -EINVAL;
-		}
-
-		ret = cly_change_push_batch(wk->changes,
-		                            CLY_DELETE_CHANGE_TYPE,
-		                            (const struct lysc_node *)
-		                            parm->leaf,
-		                            NULL);
-	}
-	else {
-		sr_error_t err;
-
-		err = srepo_sch_validate_value((const struct lysc_node *)
-		                               parm->leaf,
-		                               str,
-		                               len,
-		                               NULL);
-		if (err != SR_ERR_OK) {
-			cly_cmd_talk(command,
-			             "'%s': invalid %s parameter value",
-			             str,
-			             parm->super.name);
-			return -EINVAL;
-		}
-
-		ret = cly_change_push_batch(wk->changes,
-		                            CLY_UPDATE_CHANGE_TYPE,
-		                            (const struct lysc_node *)
-		                            parm->leaf,
-		                            str);
-	}
-
-	if (ret) {
-		cly_assert(ret == -EEXIST);
-		cly_cmd_talk(command,
-		             "duplicate %s parameter",
-		             parm->super.name);
-		return -EEXIST;
-	}
-
-	return 1;
+	return cly_leaf_parse_parm(argument,
+	                           command,
+	                           argc,
+	                           argv,
+	                           ((struct cly_set_work *)data)->changes);
 }
 
-static void
-cly_arg_complete_leaf_term(const char *                     terminal,
-                           size_t                           tlen,
-                           const struct cly_arg_leaf_parm * parameter,
-                           const char *                     word,
-                           size_t                           wlen,
-                           struct cly_match *               matches)
-{
-	cly_assert(terminal);
-	cly_assert(tlen);
-	cly_assert(strlen(terminal) == tlen);
-	cly_arg_assert_leaf_parm(parameter);
-
-	if (!wlen || ((wlen <= tlen) && !memcmp(word, terminal, wlen))) {
-		char * kw;
-		int    ret __unused;
-
-		ret = cly_asprintf(&kw,
-		                   "%s=%s",
-		                   parameter->super.name,
-		                   terminal);
-		cly_assert((size_t)ret == (parameter->super.len + 1 + tlen));
-
-		/*
-		 * Give ownership of `kw' to `matches'. Allocated string
-		 * ownership will be transfered from `matches' to readline(3) by
-		 * cly_shell_complete().
-		 * Readline(3) will free(3) it at completion process termination
-		 * time.
-		 */
-		cly_match_push(matches, kw);
-	}
-}
-
-static void
-cly_arg_complete_leaf_bool(const struct cly_arg_leaf_parm * parameter,
-                           const char *                     word,
-                           size_t                           length,
-                           struct cly_match *               matches)
-{
-	cly_arg_complete_leaf_term("true",
-	                           sizeof("true") - 1,
-	                           parameter,
-	                           word,
-	                           length,
-	                           matches);
-	cly_arg_complete_leaf_term("false",
-	                           sizeof("false") - 1,
-	                           parameter,
-	                           word,
-	                           length,
-	                           matches);
-}
-
-static void
-cly_arg_complete_leaf_enum(const struct cly_arg_leaf_parm * parameter,
-                           const struct lysc_type_enum *    type,
-                           const char *                     word,
-                           size_t                           length,
-                           struct cly_match *               matches)
-{
-	const struct lysc_type_bitenum_item * enm;
-
-	LY_ARRAY_FOR_ITER(type->enums, typeof(*enm), enm) {
-		size_t len;
-
-		len = strnlen(enm->name, CLY_ARG_MAX);
-		if (len && (len < CLY_ARG_MAX))
-			cly_arg_complete_leaf_term(enm->name,
-			                           len,
-			                           parameter,
-			                           word,
-			                           length,
-			                           matches);
-	}
-}
-
-static void
-cly_arg_complete_leaf_bits(const struct cly_arg_leaf_parm * parameter,
-                           const struct lysc_type_bits *    type,
-                           const char *                     word,
-                           size_t                           length,
-                           struct cly_match *               matches)
-{
-	const struct lysc_type_bitenum_item * bts;
-
-	LY_ARRAY_FOR_ITER(type->bits, typeof(*bts), bts) {
-		size_t len;
-
-		len = strnlen(bts->name, CLY_ARG_MAX);
-		if (len && (len < CLY_ARG_MAX))
-			cly_arg_complete_leaf_term(bts->name,
-			                           len,
-			                           parameter,
-			                           word,
-			                           length,
-			                           matches);
-	}
-}
-
-static void
-_cly_arg_complete_leaf_parm(const struct cly_arg_leaf_parm * parameter,
-                            const char *                     word,
-                            size_t                           length,
-                            struct cly_match *               matches)
-{
-	cly_arg_assert_leaf_parm(parameter);
-	cly_match_assert(matches);
-
-	if (cly_arg_complete_parm_name((const struct cly_arg_parm *)parameter,
-	                                word,
-	                                length,
-	                                matches))
-		return;
-
-	if (!memcmp(word, parameter->super.name, parameter->super.len) &&
-	    (word[parameter->super.len] == '=')) {
-		/* Generate parameter value completion matches. */
-		const struct lysc_type * type = parameter->leaf->type;
-
-		word = &word[parameter->super.len + 1];
-		length -= parameter->super.len + 1;
-
-		switch (type->basetype) {
-		case LY_TYPE_BOOL:
-			cly_arg_complete_leaf_bool(parameter,
-			                           word,
-			                           length,
-			                           matches);
-			break;
-
-		case LY_TYPE_ENUM:
-			cly_arg_complete_leaf_enum(
-				parameter,
-				(const struct lysc_type_enum *)type,
-				word,
-				length,
-				matches);
-			break;
-
-		case LY_TYPE_BITS:
-			cly_arg_complete_leaf_bits(
-				parameter,
-				(const struct lysc_type_bits *)type,
-				word,
-				length,
-				matches);
-			break;
-
-#warning Implement remaining value schema type completion support !!
-		case LY_TYPE_UNION:
-		case LY_TYPE_UNKNOWN:
-		case LY_TYPE_BINARY:
-		case LY_TYPE_UINT8:
-		case LY_TYPE_UINT16:
-		case LY_TYPE_UINT32:
-		case LY_TYPE_UINT64:
-		case LY_TYPE_STRING:
-		case LY_TYPE_DEC64:
-		case LY_TYPE_EMPTY:
-		case LY_TYPE_IDENT:
-		case LY_TYPE_INST:
-		case LY_TYPE_LEAFREF:
-		case LY_TYPE_INT8:
-		case LY_TYPE_INT16:
-		case LY_TYPE_INT32:
-		case LY_TYPE_INT64:
-			return;
-
-		default:
-			cly_assert(0);
-		}
-
-		if (cly_match_count(matches))
-			cly_shell_enroll_display_compl(
-				cly_arg_parm_display_list,
-				(void *)parameter);
-	}
-}
-
-static void
-cly_arg_complete_leaf_parm(const struct cly_arg * argument,
-                           const struct cly_cmd * command __unused,
-                           const struct cly_dir * directory __unused,
-                           struct cly_context *   context,
-                           const char *           word,
-                           size_t                 length,
-                           int                    argc __unused,
-                           const char * const     argv[] __unused,
-                           struct cly_match *     matches)
-{
-	cly_arg_assert_leaf_parm((const struct cly_arg_leaf_parm *)argument);
-	cly_cmd_assert(command);
-	cly_dir_assert(directory);
-	cly_assert_context(context);
-	cly_match_assert(matches);
-
-	if (cly_edit_ison(context)) {
-		const struct cly_arg_leaf_parm * parm =
-			(const struct cly_arg_leaf_parm *)argument;
-
-		if (!cly_arg_parm_already_completed(
-			(const struct cly_arg_parm *)parm,
-			argc,
-			argv))
-			_cly_arg_complete_leaf_parm(parm,
-			                            word,
-			                            length,
-			                            matches);
-	}
-}
-
-static const struct cly_arg_ops cly_arg_leaf_parm_ops = {
-	.parse    = cly_arg_parse_leaf_parm,
-	.complete = cly_arg_complete_leaf_parm
+static const struct cly_arg_ops cly_set_parm_ops = {
+	.parse    = cly_set_parse_parm,
+	.complete = cly_leaf_complete_parm
 };
-
-static int
-cly_arg_create_leaf_parm(struct cly_arg_leaf_parm **   parameter,
-                         const struct lysc_node_leaf * leaf)
-{
-	cly_assert(parameter);
-	cly_assert(leaf);
-
-	struct cly_arg_leaf_parm * parm;
-	int                        ret;
-
-	parm = cly_malloc(sizeof(*parm));
-	cly_assert(parm);
-
-	ret = cly_arg_setup_parm(&parm->super,
-	                         srepo_sch_node_name((const struct lysc_node *)
-	                                             leaf),
-	                         &cly_arg_leaf_parm_ops);
-	if (!ret) {
-		parm->leaf = leaf;
-		*parameter = parm;
-
-		return 0;
-	}
-
-	cly_free(parm);
-
-	return ret;
-}
-
-static int
-cly_arg_createn_add_leaf_parm(struct cly_arg_leaf_parm **   parameter,
-                              const struct lysc_node_leaf * leaf,
-                              struct cly_node *             cmd_or_arg)
-{
-	cly_assert(parameter);
-	cly_assert(leaf);
-	cly_node_assert(cmd_or_arg);
-
-	int ret;
-
-	ret = cly_arg_create_leaf_parm(parameter, leaf);
-	if (!ret) {
-		cly_node_add_child(cmd_or_arg,
-		                   *(struct cly_node **)parameter);
-		return 0;
-	}
-
-	return ret;
-}
 
 /******************************************************************************
  * Basic `set' command
@@ -600,7 +248,7 @@ cly_set_createn_add_parms(struct cly_cmd *         command,
 
 	srepo_sch_foreach_child(node, scn) {
 		if ((srepo_sch_node_type(scn) == LYS_LEAF) && filter(scn)) {
-			struct cly_arg_leaf_parm * parm;
+			struct cly_leaf_parm * parm;
 
 			cly_assert(cnt <= CLY_CHANGE_BATCH_NR);
 			if (cnt == CLY_CHANGE_BATCH_NR) {
@@ -608,8 +256,9 @@ cly_set_createn_add_parms(struct cly_cmd *         command,
 				goto err;
 			}
 
-			ret = cly_arg_createn_add_leaf_parm(
+			ret = cly_leaf_createn_add_parm(
 				&parm,
+				&cly_set_parm_ops,
 				(const struct lysc_node_leaf *)scn,
 				(struct cly_node *)grp);
 			if (ret)
