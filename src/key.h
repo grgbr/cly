@@ -27,8 +27,7 @@ struct cly_key_preds {
 	struct cly_key keys[];
 };
 
-#define CLY_KEY_PRED_NR \
-	(CLY_CHANGE_PATH_MAX / SREPO_XPATH_NODE_SIZE)
+#define CLY_KEY_PRED_NR (16U)
 #if CLY_KEY_PRED_NR < 1
 #error Invalid maximum number of predicates !
 #endif /* CLY_KEY_PRED_NR < 1 */
