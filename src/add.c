@@ -102,6 +102,74 @@ static const struct cly_arg_ops cly_add_leaf_parm_ops = {
  * List `add' work
  ******************************************************************************/
 
+static
+sr_error_t
+cly_add_exec(const struct cly_change * change,
+             sr_session_ctx_t *        session,
+             char *                    path,
+             size_t                    length,
+             const struct cly_cmd *    command)
+{
+	cly_change_assert(change);
+	cly_assert(path);
+	cly_assert(length);
+	cly_assert(length < SREPO_XPATH_SIZE);
+	cly_assert(session);
+	cly_assert((srepo_session_dstore(session) == SR_DS_RUNNING) ||
+	           (srepo_session_dstore(session) == SR_DS_CANDIDATE));
+	cly_cmd_assert(command);
+
+	const char * name;
+	size_t       len;
+	const char * msg;
+	sr_error_t   ret = SR_ERR_INVAL_ARG;
+
+	name = srepo_sch_node_name(change->scn);
+	cly_assert(name);
+	len = strnlen(name, SREPO_XPATH_NODE_SIZE);
+	cly_assert(len);
+	cly_assert(len < SREPO_XPATH_NODE_SIZE);
+	if ((length + 1 + len) >= SREPO_XPATH_SIZE) {
+		msg = "invalid addition path";
+		goto err;
+	}
+
+	path[length] = '/';
+	memcpy(&path[length + 1], name, len);
+	path[length + 1 + len] = '\0';
+
+	switch (change->type) {
+	case CLY_UPDATE_CHANGE_TYPE:
+		cly_assert(srepo_sch_validate_value(change->scn,
+		                                    change->val,
+		                                    strlen(change->val),
+		                                    NULL) == SR_ERR_OK);
+		msg = "cannot add value";
+		ret = srepo_dat_change_bypath(
+			session,
+			path,
+			change->val,
+			NULL,
+			SR_EDIT_NON_RECURSIVE);
+		break;
+
+	default:
+		cly_assert(0);
+	}
+
+	if (ret != SR_ERR_OK) {
+err:
+		cly_cmd_talk(command,
+		             "'%s': %s: %s",
+		             name,
+		             msg,
+		             sr_strerror(ret));
+	}
+
+	return ret;
+}
+
+
 static int
 cly_add_exec_list_batch(const struct cly_change_batch * batch,
                         const struct cly_change_path *  path,
@@ -109,8 +177,54 @@ cly_add_exec_list_batch(const struct cly_change_batch * batch,
                         sr_session_ctx_t *              session,
                         const struct cly_cmd *          command)
 {
-/* See cly_change_exec_list_batch() */
-#error Implememt me!
+	cly_change_assert_batch(batch);
+	cly_assert(batch->cnt);
+	cly_change_path_assert(path);
+	cly_assert(cly_change_path_count(path));
+	cly_key_assert_preds(predicates);
+	cly_assert(cly_key_preds_full(predicates));
+	cly_assert(session);
+	cly_assert((srepo_session_dstore(session) == SR_DS_RUNNING) ||
+	           (srepo_session_dstore(session) == SR_DS_CANDIDATE));
+	cly_cmd_assert(command);
+
+	char *                    dpth;
+	ssize_t                   len;
+	const struct cly_change * chg;
+	sr_error_t                err;
+
+	len = cly_change_path_make_with_preds(&dpth, path, predicates);
+	cly_assert(len);
+	if (len < 0) {
+		cly_cmd_talk(command,
+		             "cannot make addition path: %s",
+		             strerror(-(int)len));
+		return (int)len;
+	}
+
+	cly_change_batch_foreach(batch, chg) {
+		err = cly_add_exec(chg, session, dpth, len, command);
+		if (err != SR_ERR_OK)
+			goto discard;
+	}
+
+	err = srepo_apply_changes(session);
+	if (err != SR_ERR_OK) {
+		cly_cmd_talk(command,
+		             "cannot apply addition: %s",
+		             sr_strerror(err));
+		goto discard;
+	}
+
+	cly_free(dpth);
+
+	return 0;
+
+discard:
+	srepo_discard_changes(session);
+	cly_free(dpth);
+
+	return -EPERM;
 }
 
 static int
@@ -308,8 +422,55 @@ cly_add_createn_add_parms(struct cly_cmd *         command,
 	           (srepo_sch_node_type(node) == LYS_LIST));
 	cly_assert(filter);
 
-/* See cly_set_createn_add_parms() */
-#error Implememt me!
+	struct cly_arg *         grp;
+	const struct lysc_node * scn;
+	unsigned int             cnt = 0;
+	int                      ret;
+
+	/* Cannot fail. */
+	grp = cly_arg_createn_add_choice_group((struct cly_node *)command);
+
+	srepo_sch_foreach_child(node, scn) {
+		if ((srepo_sch_node_type(scn) == LYS_LEAF) && filter(scn)) {
+			struct cly_leaf_parm * parm;
+
+			cly_assert(cnt <= CLY_CHANGE_BATCH_NR);
+			if (cnt == CLY_CHANGE_BATCH_NR) {
+				ret = -EOVERFLOW;
+				goto err;
+			}
+
+			ret = cly_leaf_createn_add_parm(
+				&parm,
+				&cly_set_parm_ops,
+				(const struct lysc_node_leaf *)scn,
+				(struct cly_node *)grp);
+			if (ret)
+				goto err;
+
+			cnt++;
+		}
+	}
+
+	if (cnt)
+		return cnt;
+
+	cly_scn_debug(node,
+	              "'%s' set command creation ignored: "
+	              "no schema parameter found",
+	              command->name);
+
+	return -ENOENT;
+
+err:
+	cly_scn_err(node,
+	            "cannot create set command '%s': "
+	            "invalid schema parameter '%s': %s",
+	            command->name,
+	            srepo_sch_node_name(scn),
+	            strerror(-ret));
+
+	return ret;
 }
 
 static int

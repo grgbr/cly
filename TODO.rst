@@ -6,6 +6,13 @@
 TODO
 ####
 
+#. fix assertion::
+   
+   toor@ComEth:/ic-plane/planes/plane/vlan>  cd state/$
+   cannot parse: 'state/$': invalid expression argument character '$'.
+   {assert} cly:/home/grb/devel/icsw/src/cly/src/expr.c:382:cly_expr_blk_fini:'!(block)->line || (*(block)->line != '\0')' failed
+   Aborted
+
 #. set command
 
    #. fix completion for multiple attributes

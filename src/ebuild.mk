@@ -44,6 +44,7 @@ cly-objs       := common.o \
                   table.o \
                   srepo_table.o \
                   show.o \
+                  \
                   key.o \
                   change.o \
                   leaf.o \
