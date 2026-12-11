@@ -54,13 +54,16 @@ cly_expr_push_arg(struct cly_expr * expression,
 
 	arg = argument;
 	length = cly_expr_unquote_arg(&arg, length);
+	if (!length) {
+		cly_talk("cannot parse: invalid empty argument");
+		return -EINVAL;
+	}
 	inval = _cly_arg_isstr_valid(arg, length);
 	if (inval) {
 		cly_talk("cannot parse: '%s': "
 		         "invalid expression argument character '%c'",
 		         cly_render_string(arg, rnd),
 		         cly_render_chr(arg[inval]));
-
 		return -EINVAL;
 	}
 
@@ -282,8 +285,6 @@ cly_expr_blk_parse_line(struct cly_expr_blk * block, char * line)
 
 	char * ln = line;
 
-	block->line = line;
-
 	do {
 		char *            str;
 		struct cly_expr * expr;
@@ -311,6 +312,8 @@ cly_expr_blk_parse_line(struct cly_expr_blk * block, char * line)
 
 	if (!block->cnt)
 		return -ENODATA;
+
+	block->line = line;
 
 	return 0;
 }

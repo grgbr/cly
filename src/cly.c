@@ -1021,6 +1021,45 @@ err:
 	return EX_USAGE;
 }
 
+static int
+cly_run_cmd(struct cly_context * context, const struct cly_settings * settings)
+{
+	cly_assert(settings->mode == CLY_CMD_MODE_SET);
+	cly_assert(settings->cmd);
+	cly_assert_context(context);
+
+	struct cly_expr_blk eblk = CLY_EXPR_BLK_INIT(eblk);
+	char *              cmd = cly_strdup(settings->cmd);
+	int                 ret;
+
+	if (cly_ending) {
+		ret = -ESHUTDOWN;
+		goto free;
+	}
+
+	ret = cly_expr_blk_parse_line(&eblk, cmd);
+	cly_assert(ret <= 0);
+	if (ret)
+		goto fini;
+
+	/* General expression syntax ok. */
+	ret = cly_parse_expr_blk(context, &eblk);
+	if (!ret)
+		ret = cly_exec_workq(context);
+
+	/* Release expression block resources. */
+	cly_expr_blk_fini(&eblk);
+
+	return ret;
+
+fini:
+	cly_expr_blk_fini(&eblk);
+free:
+	cly_free(cmd);
+
+	return ret;
+}
+
 int
 main(int argc, char * const argv[])
 {
@@ -1085,29 +1124,8 @@ main(int argc, char * const argv[])
 fini_shell:
 		cly_shell_fini();
 	}
-	else {
-		cly_assert(sets.mode == CLY_CMD_MODE_SET);
-		cly_assert(sets.cmd);
-
-		struct cly_expr_blk eblk = CLY_EXPR_BLK_INIT(eblk);
-
-		if (cly_ending)
-			goto fini;
-
-		ret = cly_expr_blk_parse_line(&eblk, cly_strdup(sets.cmd));
-		cly_assert(ret <= 0);
-		if (!ret) {
-			/*
-			 * General expression syntax ok.
-			 */
-			ret = cly_parse_expr_blk(&ctx, &eblk);
-			if (!ret)
-				ret = cly_exec_workq(&ctx);
-		}
-
-		/* Release expression block resources. */
-		cly_expr_blk_fini(&eblk);
-	}
+	else
+		ret = cly_run_cmd(&ctx, &sets);
 
 	if ((ret == -ESHUTDOWN) && (ctx.edit != CLY_DIRTY_EDIT_STAT))
 		ret = 0;
