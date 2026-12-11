@@ -93,6 +93,7 @@ cly_add_parse_leaf_parm(const struct cly_arg * argument,
 	                           ((struct cly_add_work *)data)->changes);
 }
 
+#warning factorize me with cly_set_parm_ops
 static const struct cly_arg_ops cly_add_leaf_parm_ops = {
 	.parse    = cly_add_parse_leaf_parm,
 	.complete = cly_leaf_complete_parm
@@ -101,131 +102,6 @@ static const struct cly_arg_ops cly_add_leaf_parm_ops = {
 /******************************************************************************
  * List `add' work
  ******************************************************************************/
-
-static
-sr_error_t
-cly_add_exec(const struct cly_change * change,
-             sr_session_ctx_t *        session,
-             char *                    path,
-             size_t                    length,
-             const struct cly_cmd *    command)
-{
-	cly_change_assert(change);
-	cly_assert(path);
-	cly_assert(length);
-	cly_assert(length < SREPO_XPATH_SIZE);
-	cly_assert(session);
-	cly_assert((srepo_session_dstore(session) == SR_DS_RUNNING) ||
-	           (srepo_session_dstore(session) == SR_DS_CANDIDATE));
-	cly_cmd_assert(command);
-
-	const char * name;
-	size_t       len;
-	const char * msg;
-	sr_error_t   ret = SR_ERR_INVAL_ARG;
-
-	name = srepo_sch_node_name(change->scn);
-	cly_assert(name);
-	len = strnlen(name, SREPO_XPATH_NODE_SIZE);
-	cly_assert(len);
-	cly_assert(len < SREPO_XPATH_NODE_SIZE);
-	if ((length + 1 + len) >= SREPO_XPATH_SIZE) {
-		msg = "invalid addition path";
-		goto err;
-	}
-
-	path[length] = '/';
-	memcpy(&path[length + 1], name, len);
-	path[length + 1 + len] = '\0';
-
-	switch (change->type) {
-	case CLY_UPDATE_CHANGE_TYPE:
-		cly_assert(srepo_sch_validate_value(change->scn,
-		                                    change->val,
-		                                    strlen(change->val),
-		                                    NULL) == SR_ERR_OK);
-		msg = "cannot add value";
-		ret = srepo_dat_change_bypath(
-			session,
-			path,
-			change->val,
-			NULL,
-			SR_EDIT_NON_RECURSIVE);
-		break;
-
-	default:
-		cly_assert(0);
-	}
-
-	if (ret != SR_ERR_OK) {
-err:
-		cly_cmd_talk(command,
-		             "'%s': %s: %s",
-		             name,
-		             msg,
-		             sr_strerror(ret));
-	}
-
-	return ret;
-}
-
-
-static int
-cly_add_exec_list_batch(const struct cly_change_batch * batch,
-                        const struct cly_change_path *  path,
-                        const struct cly_key_preds *    predicates,
-                        sr_session_ctx_t *              session,
-                        const struct cly_cmd *          command)
-{
-	cly_change_assert_batch(batch);
-	cly_assert(batch->cnt);
-	cly_change_path_assert(path);
-	cly_assert(cly_change_path_count(path));
-	cly_key_assert_preds(predicates);
-	cly_assert(cly_key_preds_full(predicates));
-	cly_assert(session);
-	cly_assert((srepo_session_dstore(session) == SR_DS_RUNNING) ||
-	           (srepo_session_dstore(session) == SR_DS_CANDIDATE));
-	cly_cmd_assert(command);
-
-	char *                    dpth;
-	ssize_t                   len;
-	const struct cly_change * chg;
-	sr_error_t                err;
-
-	len = cly_change_path_make_with_preds(&dpth, path, predicates);
-	cly_assert(len);
-	if (len < 0) {
-		cly_cmd_talk(command,
-		             "cannot make addition path: %s",
-		             strerror(-(int)len));
-		return (int)len;
-	}
-
-	cly_change_batch_foreach(batch, chg) {
-		err = cly_add_exec(chg, session, dpth, len, command);
-		if (err != SR_ERR_OK)
-			goto discard;
-	}
-
-	err = srepo_apply_changes(session);
-	if (err != SR_ERR_OK) {
-		cly_cmd_talk(command,
-		             "cannot apply addition: %s",
-		             sr_strerror(err));
-		goto discard;
-	}
-
-	cly_free(dpth);
-
-	return 0;
-
-discard:
-	srepo_discard_changes(session);
-	cly_free(dpth);
-
-	return -EPERM;
-}
 
 static int
 cly_add_exec_work(struct cly_work * work, struct cly_context * context)
@@ -241,11 +117,11 @@ cly_add_exec_work(struct cly_work * work, struct cly_context * context)
 	if (cly_edit_ison(context)) {
 		int ret;
 
-		ret = cly_add_exec_batch(wk->changes,
-		                         &cmd->path,
-		                         wk->preds,
-		                         cly_cand_session(context),
-		                         wk->cmd);
+		ret = cly_change_exec_list_batch(wk->changes,
+		                                 &cmd->path,
+		                                 wk->preds,
+		                                 cly_cand_session(context),
+		                                 wk->cmd);
 		if (!ret)
 			cly_alter_edit(context);
 
@@ -293,8 +169,8 @@ cly_add_create_work(unsigned int           pred_nr,
 	wk->preds = cly_key_create_preds(pred_nr);
 	cly_assert(wk->preds);
 
-	wk->super.changes = cly_change_create_batch(change_nr);
-	cly_assert(wk->super.changes);
+	wk->changes = cly_change_create_batch(change_nr);
+	cly_assert(wk->changes);
 
 	return wk;
 }
@@ -442,7 +318,7 @@ cly_add_createn_add_parms(struct cly_cmd *         command,
 
 			ret = cly_leaf_createn_add_parm(
 				&parm,
-				&cly_set_parm_ops,
+				&cly_add_leaf_parm_ops,
 				(const struct lysc_node_leaf *)scn,
 				(struct cly_node *)grp);
 			if (ret)
