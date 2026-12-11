@@ -139,6 +139,9 @@ cly_expr_parse_string(struct cly_expr * expression, char * string)
 			return cly_expr_push_arg(expression, tok, str - tok);
 
 		default:
+			cly_talk("cannot parse: "
+			         "'%c': unexpected argument delimiter",
+			         *str);
 			return -EINVAL;
 		}
 	} while (*str != '\0');
