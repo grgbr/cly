@@ -2,6 +2,7 @@
 #include "cly.h"
 #include "show.h"
 #include "set.h"
+#include "add.h"
 
 /******************************************************************************
  * Command line hierarchy builder utilities.
