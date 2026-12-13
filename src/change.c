@@ -29,6 +29,19 @@ cly_change_path_count(const struct cly_change_path * path)
 
 #endif /* defined(CONFIG_CLY_ASSERT) */
 
+/*
+ * Return schema node pointed to by path given in argument.
+ */
+static
+const struct lysc_node *
+cly_change_path_node(const struct cly_change_path * path)
+{
+	cly_change_path_assert(path);
+	cly_assert(path->cnt);
+
+	return path->nodes[path->cnt - 1];
+}
+
 static
 int
 cly_change_path_push(struct cly_change_path * path,
@@ -299,6 +312,26 @@ free:
 	     _chg < &(_batch)->changes[(_batch)->cnt]; \
 	     (_chg)++)
 
+bool
+cly_change_batch_exists(const struct cly_change_batch * batch,
+                        const struct lysc_node *        node)
+{
+	cly_change_assert_batch(batch);
+	cly_assert(batch->cnt < batch->nr);
+	cly_assert(node);
+
+	unsigned int c;
+
+	for (c = 0; c < batch->cnt; c++) {
+		cly_change_assert(&batch->changes[c]);
+
+		if (batch->changes[c].scn == node)
+			return true;
+	}
+
+	return false;
+}
+
 int
 cly_change_push_batch(struct cly_change_batch * batch,
                       enum cly_change_type      type,
@@ -314,15 +347,10 @@ cly_change_push_batch(struct cly_change_batch * batch,
 	struct cly_change * chg;
 	unsigned int        c;
 
-	for (c = 0; c < batch->cnt; c++) {
-		if (batch->changes[c].scn == node)
-			return -EEXIST;
-	}
+	if (cly_change_batch_exists(batch, node))
+		return -EEXIST;
 
-	cly_assert(c == batch->cnt);
-	batch->cnt = c + 1;
-
-	chg = &batch->changes[c];
+	chg = &batch->changes[batch->cnt++];
 	chg->type = type;
 	chg->scn = node;
 	chg->val = value;
@@ -332,11 +360,41 @@ cly_change_push_batch(struct cly_change_batch * batch,
 
 static
 sr_error_t
-cly_change_exec(const struct cly_change * change,
-                sr_session_ctx_t *        session,
-                char *                    path,
-                size_t                    length,
-                const struct cly_cmd *    command)
+cly_change_make_path(const struct cly_change * change,
+                     char *                    path,
+                     size_t                    length)
+{
+	cly_change_assert(change);
+	cly_assert(path);
+	cly_assert(length);
+	cly_assert(length < SREPO_XPATH_SIZE);
+
+	const char * name;
+	size_t       len;
+
+	name = srepo_sch_node_name(change->scn);
+	cly_assert(name);
+
+	len = strnlen(name, SREPO_XPATH_NODE_SIZE);
+	cly_assert(len);
+	cly_assert(len < SREPO_XPATH_NODE_SIZE);
+	if ((length + 1 + len) >= SREPO_XPATH_SIZE)
+		return SR_ERR_INVAL_ARG;
+
+	path[length] = '/';
+	memcpy(&path[length + 1], name, len);
+	path[length + 1 + len] = '\0';
+
+	return SR_ERR_OK;
+}
+
+static
+sr_error_t
+cly_change_exec_set(const struct cly_change * change,
+                    sr_session_ctx_t *        session,
+                    char *                    path,
+                    size_t                    length,
+                    const struct cly_cmd *    command)
 {
 	cly_change_assert(change);
 	cly_assert(path);
@@ -347,24 +405,11 @@ cly_change_exec(const struct cly_change * change,
 	           (srepo_session_dstore(session) == SR_DS_CANDIDATE));
 	cly_cmd_assert(command);
 
-	const char * name;
-	size_t       len;
-	const char * msg;
-	sr_error_t   ret = SR_ERR_INVAL_ARG;
+	sr_error_t ret = SR_ERR_INVAL_ARG;
 
-	name = srepo_sch_node_name(change->scn);
-	cly_assert(name);
-	len = strnlen(name, SREPO_XPATH_NODE_SIZE);
-	cly_assert(len);
-	cly_assert(len < SREPO_XPATH_NODE_SIZE);
-	if ((length + 1 + len) >= SREPO_XPATH_SIZE) {
-		msg = "invalid change path";
-		goto err;
-	}
-
-	path[length] = '/';
-	memcpy(&path[length + 1], name, len);
-	path[length + 1 + len] = '\0';
+	ret = cly_change_make_path(change, path, length);
+	if (ret != SR_ERR_OK)
+		return ret;
 
 	switch (change->type) {
 	case CLY_UPDATE_CHANGE_TYPE:
@@ -372,34 +417,21 @@ cly_change_exec(const struct cly_change * change,
 		                                    change->val,
 		                                    strlen(change->val),
 		                                    NULL) == SR_ERR_OK);
-		msg = "cannot update value";
-		ret = srepo_dat_change_bypath(
-			session,
-			path,
-			change->val,
-			NULL,
-			SR_EDIT_NON_RECURSIVE);
+		ret = srepo_dat_change_bypath(session,
+		                              path,
+		                              change->val,
+		                              NULL,
+		                              SR_EDIT_NON_RECURSIVE);
 		break;
 
 	case CLY_DELETE_CHANGE_TYPE:
-		msg = "cannot delete value";
-		ret = srepo_dat_delete_bypath(
-			session,
-			path,
-			SR_EDIT_NON_RECURSIVE);
+		ret = srepo_dat_delete_bypath(session,
+		                              path,
+		                              SR_EDIT_NON_RECURSIVE);
 		break;
 
 	default:
 		cly_assert(0);
-	}
-
-	if (ret != SR_ERR_OK) {
-err:
-		cly_cmd_talk(command,
-		             "'%s': %s: %s",
-		             name,
-		             msg,
-		             sr_strerror(ret));
 	}
 
 	return ret;
@@ -426,16 +458,33 @@ cly_change_exec_batch(const struct cly_change_batch * batch,
 	sr_error_t                err;
 
 	cly_change_batch_foreach(batch, chg) {
-		err = cly_change_exec(chg, session, path, length, command);
-		if (err != SR_ERR_OK)
+		err = cly_change_exec_set(chg, session, path, length, command);
+		if (err != SR_ERR_OK) {
+			const struct lysc_node * parent =
+				srepo_sch_node_parent(batch->changes[0].scn);
+
+			cly_cmd_talk(
+				command,
+				"cannot update %s: "
+				"failed to set %s parameter: '%s': %s",
+				srepo_sch_node_name(parent),
+				srepo_sch_node_name(chg->scn),
+				chg->val,
+				sr_strerror(err));
 			goto discard;
+		}
 	}
 
 	err = srepo_apply_changes(session);
 	if (err != SR_ERR_OK) {
-		cly_cmd_talk(command,
-		             "cannot apply changes: %s",
-		             sr_strerror(err));
+		const struct lysc_node * parent =
+			srepo_sch_node_parent(batch->changes[0].scn);
+
+		cly_cmd_talk(
+			command,
+			"cannot update %s: failed to apply changes: %s",
+			srepo_sch_node_name(parent),
+			sr_strerror(err));
 		goto discard;
 	}
 
@@ -447,12 +496,45 @@ discard:
 	return -EPERM;
 }
 
+static
+sr_error_t
+cly_change_exec_add(const struct cly_change * change,
+                    sr_session_ctx_t *        session,
+                    char *                    path,
+                    size_t                    length)
+{
+	cly_change_assert(change);
+	cly_assert(change->type == CLY_UPDATE_CHANGE_TYPE);
+	cly_assert(srepo_sch_validate_value(change->scn,
+	                                    change->val,
+	                                    strlen(change->val),
+	                                    NULL) == SR_ERR_OK);
+	cly_assert(session);
+	cly_assert(path);
+	cly_assert(length);
+	cly_assert(length < SREPO_XPATH_SIZE);
+	cly_assert((srepo_session_dstore(session) == SR_DS_RUNNING) ||
+	           (srepo_session_dstore(session) == SR_DS_CANDIDATE));
+
+	sr_error_t err;
+
+	err = cly_change_make_path(change, path, length);
+	if (err != SR_ERR_OK)
+		return err;
+
+	return srepo_dat_change_bypath(session,
+	                               path,
+	                               change->val,
+	                               NULL,
+	                               SR_EDIT_NON_RECURSIVE);
+}
+
 int
-cly_change_exec_list_batch(const struct cly_change_batch * batch,
-                           const struct cly_change_path *  path,
-                           const struct cly_key_preds *    predicates,
-                           sr_session_ctx_t *              session,
-                           const struct cly_cmd *          command)
+cly_change_exec_add_batch(const struct cly_change_batch * batch,
+                          const struct cly_change_path *  path,
+                          const struct cly_key_preds *    predicates,
+                          sr_session_ctx_t *              session,
+                          const struct cly_cmd *          command)
 {
 	cly_change_assert_batch(batch);
 	cly_assert(batch->cnt);
@@ -474,21 +556,110 @@ cly_change_exec_list_batch(const struct cly_change_batch * batch,
 	cly_assert(len);
 	if (len < 0) {
 		cly_cmd_talk(command,
-		             "cannot make change path: %s",
+		             "cannot create %s: failed to build path: %s",
+		             srepo_sch_node_name(cly_change_path_node(path)),
 		             strerror(-(int)len));
 		return (int)len;
 	}
 
+	err = srepo_dat_add_bypath(session, dpth, NULL, SR_EDIT_STRICT);
+	if (err != SR_ERR_OK) {
+		cly_cmd_talk(command,
+		             "cannot create %s: failed to add entry: %s",
+		             srepo_sch_node_name(cly_change_path_node(path)),
+		             sr_strerror(err));
+		goto free;
+	}
+
 	cly_change_batch_foreach(batch, chg) {
-		err = cly_change_exec(chg, session, dpth, len, command);
-		if (err != SR_ERR_OK)
+		err = cly_change_exec_add(chg, session, dpth, len);
+		if (err != SR_ERR_OK) {
+			cly_cmd_talk(
+				command,
+				"cannot create %s: "
+				"failed to set %s parameter: '%s': %s",
+				srepo_sch_node_name(cly_change_path_node(path)),
+				srepo_sch_node_name(chg->scn),
+				chg->val,
+				sr_strerror(err));
 			goto discard;
+		}
 	}
 
 	err = srepo_apply_changes(session);
 	if (err != SR_ERR_OK) {
 		cly_cmd_talk(command,
-		             "cannot apply changes: %s",
+		             "cannot create %s: failed to apply changes: %s",
+		             srepo_sch_node_name(cly_change_path_node(path)),
+		             sr_strerror(err));
+		goto discard;
+	}
+
+	cly_free(dpth);
+
+	return 0;
+
+discard:
+	srepo_discard_changes(session);
+free:
+	cly_free(dpth);
+
+	return -EPERM;
+}
+
+int
+cly_change_exec_setlist_batch(const struct cly_change_batch * batch,
+                              const struct cly_change_path *  path,
+                              const struct cly_key_preds *    predicates,
+                              sr_session_ctx_t *              session,
+                              const struct cly_cmd *          command)
+{
+	cly_change_assert_batch(batch);
+	cly_assert(batch->cnt);
+	cly_change_path_assert(path);
+	cly_assert(cly_change_path_count(path));
+	cly_key_assert_preds(predicates);
+	cly_assert(cly_key_preds_full(predicates));
+	cly_assert(session);
+	cly_assert((srepo_session_dstore(session) == SR_DS_RUNNING) ||
+	           (srepo_session_dstore(session) == SR_DS_CANDIDATE));
+	cly_cmd_assert(command);
+
+	char *                    dpth;
+	ssize_t                   len;
+	const struct cly_change * chg;
+	sr_error_t                err;
+
+	len = cly_change_path_make_with_preds(&dpth, path, predicates);
+	cly_assert(len);
+	if (len < 0) {
+		cly_cmd_talk(command,
+		             "cannot update %s: failed to build path: %s",
+		             srepo_sch_node_name(cly_change_path_node(path)),
+		             strerror(-(int)len));
+		return (int)len;
+	}
+
+	cly_change_batch_foreach(batch, chg) {
+		err = cly_change_exec_set(chg, session, dpth, len, command);
+		if (err != SR_ERR_OK) {
+			cly_cmd_talk(
+				command,
+				"cannot update %s: "
+				"failed to set %s parameter: '%s': %s",
+				srepo_sch_node_name(cly_change_path_node(path)),
+				srepo_sch_node_name(chg->scn),
+				chg->val,
+				sr_strerror(err));
+			goto discard;
+		}
+	}
+
+	err = srepo_apply_changes(session);
+	if (err != SR_ERR_OK) {
+		cly_cmd_talk(command,
+		             "cannot update %s: failed to apply changes: %s",
+		             srepo_sch_node_name(cly_change_path_node(path)),
 		             sr_strerror(err));
 		goto discard;
 	}

@@ -135,13 +135,13 @@ cly_set_destroy_work(struct cly_set_work * work)
  ******************************************************************************/
 
 static int
-cly_set_parse_parm(const struct cly_arg * argument,
-                   const struct cly_cmd * command,
-                   const struct cly_dir * directory __unused,
-                   struct cly_context *   context __unused,
-                   int                    argc __unused,
-                   const char * const     argv[],
-                   void *                 data)
+cly_set_parse_leaf_parm(const struct cly_arg * argument,
+                        const struct cly_cmd * command,
+                        const struct cly_dir * directory __unused,
+                        struct cly_context *   context __unused,
+                        int                    argc __unused,
+                        const char * const     argv[],
+                        void *                 data)
 {
 	cly_leaf_assert_parm((const struct cly_leaf_parm *)argument);
 	cly_cmd_assert(command);
@@ -158,8 +158,8 @@ cly_set_parse_parm(const struct cly_arg * argument,
 	                           ((struct cly_set_work *)data)->changes);
 }
 
-static const struct cly_arg_ops cly_set_parm_ops = {
-	.parse    = cly_set_parse_parm,
+static const struct cly_arg_ops cly_set_leaf_parm_ops = {
+	.parse    = cly_set_parse_leaf_parm,
 	.complete = cly_leaf_complete_parm
 };
 
@@ -258,7 +258,7 @@ cly_set_createn_add_parms(struct cly_cmd *         command,
 
 			ret = cly_leaf_createn_add_parm(
 				&parm,
-				&cly_set_parm_ops,
+				&cly_set_leaf_parm_ops,
 				(const struct lysc_node_leaf *)scn,
 				(struct cly_node *)grp);
 			if (ret)
@@ -443,11 +443,11 @@ cly_set_exec_list_work(struct cly_work * work, struct cly_context * context)
 	if (cly_edit_ison(context)) {
 		int ret;
 
-		ret = cly_change_exec_list_batch(wk->super.changes,
-		                                 &cmd->path,
-		                                 wk->preds,
-		                                 cly_cand_session(context),
-		                                 wk->super.cmd);
+		ret = cly_change_exec_setlist_batch(wk->super.changes,
+		                                    &cmd->path,
+		                                    wk->preds,
+		                                    cly_cand_session(context),
+		                                    wk->super.cmd);
 		if (!ret)
 			cly_alter_edit(context);
 

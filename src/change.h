@@ -121,6 +121,11 @@ cly_change_batch_full(const struct cly_change_batch * batch)
 	return batch->cnt == batch->nr;
 }
 
+extern bool
+cly_change_batch_exists(const struct cly_change_batch * batch,
+                        const struct lysc_node *        node)
+	__cly_nonull(1, 2) __warn_result;
+
 extern int
 cly_change_push_batch(struct cly_change_batch * batch,
                       enum cly_change_type      type,
@@ -137,11 +142,19 @@ cly_change_exec_batch(const struct cly_change_batch * batch,
 	__cly_nonull(1, 2, 4, 5) __warn_result;
 
 extern int
-cly_change_exec_list_batch(const struct cly_change_batch * batch,
-                           const struct cly_change_path *  path,
-                           const struct cly_key_preds *    predicates,
-                           sr_session_ctx_t *              session,
-                           const struct cly_cmd *          command)
+cly_change_exec_add_batch(const struct cly_change_batch * batch,
+                          const struct cly_change_path *  path,
+                          const struct cly_key_preds *    predicates,
+                          sr_session_ctx_t *              session,
+                          const struct cly_cmd *          command)
+	__cly_nonull(1, 2, 3, 4, 5) __warn_result;
+
+extern int
+cly_change_exec_setlist_batch(const struct cly_change_batch * batch,
+                              const struct cly_change_path *  path,
+                              const struct cly_key_preds *    predicates,
+                              sr_session_ctx_t *              session,
+                              const struct cly_cmd *          command)
 	__cly_nonull(1, 2, 3, 4, 5) __warn_result;
 
 extern struct cly_change_batch *

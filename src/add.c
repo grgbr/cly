@@ -10,12 +10,14 @@ struct cly_add_cmd {
 	struct cly_change_path path;
 	unsigned int           max_pred;
 	unsigned int           max_chg;
+	const struct cly_arg * choices;
 };
 
 #define cly_add_assert_cmd(_cmd) \
 	cly_assert(_cmd); \
 	cly_cmd_assert(&(_cmd)->super); \
-	cly_change_path_assert(&(_cmd)->path)
+	cly_change_path_assert(&(_cmd)->path); \
+	cly_arg_assert((_cmd)->choices)
 
 struct cly_add_work {
 	struct cly_work           super;
@@ -93,7 +95,6 @@ cly_add_parse_leaf_parm(const struct cly_arg * argument,
 	                           ((struct cly_add_work *)data)->changes);
 }
 
-#warning factorize me with cly_set_parm_ops
 static const struct cly_arg_ops cly_add_leaf_parm_ops = {
 	.parse    = cly_add_parse_leaf_parm,
 	.complete = cly_leaf_complete_parm
@@ -117,11 +118,11 @@ cly_add_exec_work(struct cly_work * work, struct cly_context * context)
 	if (cly_edit_ison(context)) {
 		int ret;
 
-		ret = cly_change_exec_list_batch(wk->changes,
-		                                 &cmd->path,
-		                                 wk->preds,
-		                                 cly_cand_session(context),
-		                                 wk->cmd);
+		ret = cly_change_exec_add_batch(wk->changes,
+		                                &cmd->path,
+		                                wk->preds,
+		                                cly_cand_session(context),
+		                                wk->cmd);
 		if (!ret)
 			cly_alter_edit(context);
 
@@ -185,6 +186,41 @@ cly_add_destroy_work(struct cly_add_work * work)
  * List `add' command
  ******************************************************************************/
 
+/* Ensure that all mandatory parameters have been specified. */
+static int
+cly_add_validate_batch(const struct cly_change_batch * changes,
+                       const struct cly_add_cmd *      command)
+{
+	const struct cly_node *  arg;
+	const struct lysc_node * leaf;
+
+	cly_node_foreach_child((const struct cly_node *)command->choices,
+	                       arg) {
+		cly_leaf_assert_parm((const struct cly_leaf_parm *)arg);
+
+		const struct cly_leaf_parm * parm =
+			(const struct cly_leaf_parm *)arg;
+
+		/*
+		 *  No need to check for key leaves since these are already
+		 * checked thanks to a call to cly_key_preds_full().
+		 */
+		leaf = (const struct lysc_node *)parm->leaf;
+		if (srepo_sch_is_mandatory(leaf))
+			if (!cly_change_batch_exists(changes, leaf))
+				goto err;
+	}
+
+	return 0;
+
+err:
+	cly_cmd_talk((const struct cly_cmd *)command,
+	             "missing %s parameter",
+	             srepo_sch_node_name(leaf));
+
+	return -EINVAL;
+}
+
 static int
 cly_add_parse_cmd(const struct cly_cmd * command,
                   const struct cly_dir * directory,
@@ -200,7 +236,7 @@ cly_add_parse_cmd(const struct cly_cmd * command,
 	cly_assert(argv);
 
 	struct cly_add_work * wk;
-	int                        ret;
+	int                   ret;
 
 	/* Cannot fail. */
 	wk = cly_add_create_work(
@@ -212,20 +248,19 @@ cly_add_parse_cmd(const struct cly_cmd * command,
 	if (ret < 0)
 		goto destroy;
 
+	cly_assert(ret == argc);
+
 	if (!cly_key_preds_full(wk->preds)) {
 		cly_cmd_talk(command, "missing key argument(s)");
 		ret = -EINVAL;
 		goto destroy;
 	}
 
-#warning make sure that all mandatory arguments are properly set!!!!!!
-	if (cly_change_batch_empty(wk->changes)) {
-		cly_cmd_talk(command, "missing parameters(s)");
-		ret = -EINVAL;
+	ret = cly_add_validate_batch(wk->changes,
+	                             (const struct cly_add_cmd *)command);
+	if (ret)
 		goto destroy;
-	}
 
-	cly_assert(ret == argc);
 	ret = cly_sched_work(context, (struct cly_work *)wk);
 	if (ret) {
 		cly_cmd_talk(command, "cannot schedule work");
@@ -276,7 +311,8 @@ cly_add_complete_args(const struct cly_cmd * command,
 static void
 cly_add_fini_cmd(struct cly_cmd * command)
 {
-	cly_add_assert_cmd((struct cly_add_cmd *)command);
+	cly_cmd_assert(command);
+	cly_change_path_assert(&((struct cly_add_cmd *)command)->path);
 
 	cly_change_path_fini(&((struct cly_add_cmd *)command)->path);
 }
@@ -288,23 +324,23 @@ static const struct cly_cmd_ops cly_add_cmd_ops = {
 };
 
 static int
-cly_add_createn_add_parms(struct cly_cmd *         command,
+cly_add_createn_add_parms(struct cly_add_cmd *     command,
                           const struct lysc_node * node,
                           cly_filter_node_fn *     filter)
 {
-	cly_cmd_assert(command);
+	cly_cmd_assert((struct cly_cmd *)command);
 	cly_assert(node);
 	cly_assert((srepo_sch_node_type(node) == LYS_CONTAINER) ||
 	           (srepo_sch_node_type(node) == LYS_LIST));
 	cly_assert(filter);
 
-	struct cly_arg *         grp;
 	const struct lysc_node * scn;
 	unsigned int             cnt = 0;
 	int                      ret;
 
 	/* Cannot fail. */
-	grp = cly_arg_createn_add_choice_group((struct cly_node *)command);
+	command->choices = cly_arg_createn_add_choice_group((struct cly_node *)
+	                                                    command);
 
 	srepo_sch_foreach_child(node, scn) {
 		if ((srepo_sch_node_type(scn) == LYS_LEAF) && filter(scn)) {
@@ -320,7 +356,7 @@ cly_add_createn_add_parms(struct cly_cmd *         command,
 				&parm,
 				&cly_add_leaf_parm_ops,
 				(const struct lysc_node_leaf *)scn,
-				(struct cly_node *)grp);
+				(struct cly_node *)command->choices);
 			if (ret)
 				goto err;
 
@@ -334,7 +370,7 @@ cly_add_createn_add_parms(struct cly_cmd *         command,
 	cly_scn_debug(node,
 	              "'%s' set command creation ignored: "
 	              "no schema parameter found",
-	              command->name);
+	              ((struct cly_cmd *)command)->name);
 
 	return -ENOENT;
 
@@ -342,7 +378,7 @@ err:
 	cly_scn_err(node,
 	            "cannot create set command '%s': "
 	            "invalid schema parameter '%s': %s",
-	            command->name,
+	            ((struct cly_cmd *)command)->name,
 	            srepo_sch_node_name(scn),
 	            strerror(-ret));
 
@@ -386,7 +422,7 @@ cly_add_create_cmd(struct cly_add_cmd **    command,
 
 	cmd->max_pred = (unsigned int)ret;
 
-	ret = cly_add_createn_add_parms((struct cly_cmd *)cmd, node, filter);
+	ret = cly_add_createn_add_parms(cmd, node, filter);
 	cly_assert(ret);
 	if (ret < 0)
 		goto destroy;

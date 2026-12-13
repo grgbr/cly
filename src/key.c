@@ -93,7 +93,7 @@ cly_key_parse_arg(const struct cly_arg * argument,
 
 	const struct cly_key_arg * key = (const struct cly_key_arg *)argument;
 	const char *               str = argv[0];
-	size_t                     len;
+	ssize_t                    len;
 
 	if (cly_key_preds_full(predicates)) {
 		cly_cmd_talk(command, "too many key arguments");
@@ -101,8 +101,9 @@ cly_key_parse_arg(const struct cly_arg * argument,
 	}
 
 #warning Implement key value help and display it in case of error
-	len = strlen(str);
-	if (!len) {
+	len = srepo_xpath_validate_key(str);
+	cly_assert(len);
+	if (len < 0) {
 		/*
 		 * As stated into section 7.8.2 `The list's "key" Statement' of
 		 * RFC 7950, all key values MUST be present when specifying a
@@ -111,10 +112,12 @@ cly_key_parse_arg(const struct cly_arg * argument,
 		 * ignored when specified within list key definitions.
 		 */
 		cly_cmd_talk(command,
-		             "missing %s key value",
+		             "'%s': invalid %s key value: %s",
+		             str,
 		             srepo_sch_node_name((const struct lysc_node *)
-		                                 key->leaf));
-			return -EINVAL;
+		                                 key->leaf),
+		             strerror(-(int)len));
+		return (int)len;
 	}
 	else {
 		sr_error_t err;
@@ -123,7 +126,7 @@ cly_key_parse_arg(const struct cly_arg * argument,
 		err = srepo_sch_validate_value((const struct lysc_node *)
 		                               key->leaf,
 		                               str,
-		                               len,
+		                               (size_t)len,
 		                               NULL);
 		if (err != SR_ERR_OK) {
 			cly_cmd_talk(command,
