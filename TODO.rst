@@ -6,11 +6,12 @@
 TODO
 ####
 
-#. set command
+#. set/add commands
 
-   #. fix completion for multiple attributes
-   #. bits schema leaves support
-   #. listleaf schema leaves support
+   * fix completion for multiple attributes
+   * listleaf schema leaves support
+   * make sure that all generated completion matches of identities are derived
+     from all the identityref's base identities !
 
 #. Complete choice support
 
