@@ -345,7 +345,6 @@ cly_change_push_batch(struct cly_change_batch * batch,
 	cly_assert((type == CLY_DELETE_CHANGE_TYPE) || value);
 
 	struct cly_change * chg;
-	unsigned int        c;
 
 	if (cly_change_batch_exists(batch, node))
 		return -EEXIST;

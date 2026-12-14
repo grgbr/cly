@@ -281,7 +281,7 @@ cly_leaf_complete_identref(const struct cly_leaf_parm *         parameter,
 	 * RFC7950...
 	 */
 #warning TODO: make sure that all generated completion matches / identities are \
-         derived from all the identityref's base identities !!
+         derived from all the identityref base identities !!
 	LY_ARRAY_FOR_INDEX(type->bases, bidx) {
 		const struct lysc_ident * base = type->bases[bidx];
 		LY_ARRAY_COUNT_TYPE       didx;
