@@ -561,7 +561,10 @@ cly_change_exec_add_batch(const struct cly_change_batch * batch,
 		return (int)len;
 	}
 
-	err = srepo_dat_add_bypath(session, dpth, NULL, SR_EDIT_STRICT);
+	err = srepo_dat_add_bypath(session,
+	                           dpth,
+	                           NULL,
+	                           SR_EDIT_NON_RECURSIVE | SR_EDIT_STRICT);
 	if (err != SR_ERR_OK) {
 		cly_cmd_talk(command,
 		             "cannot create %s: failed to add entry: %s",
@@ -669,6 +672,67 @@ cly_change_exec_setlist_batch(const struct cly_change_batch * batch,
 
 discard:
 	srepo_discard_changes(session);
+	cly_free(dpth);
+
+	return -EPERM;
+}
+
+int
+cly_change_exec_del(const struct cly_change_path * path,
+                    const struct cly_key_preds *   predicates,
+                    sr_session_ctx_t *             session,
+                    const struct cly_cmd *         command)
+{
+	cly_change_path_assert(path);
+	cly_assert(cly_change_path_count(path));
+	cly_key_assert_preds(predicates);
+	cly_assert(cly_key_preds_full(predicates));
+	cly_assert(session);
+	cly_assert((srepo_session_dstore(session) == SR_DS_RUNNING) ||
+	           (srepo_session_dstore(session) == SR_DS_CANDIDATE));
+	cly_cmd_assert(command);
+
+	char *     dpth;
+	ssize_t    len;
+	sr_error_t err;
+
+	len = cly_change_path_make_with_preds(&dpth, path, predicates);
+	cly_assert(len);
+	if (len < 0) {
+		cly_cmd_talk(command,
+		             "cannot delete %s: failed to build path: %s",
+		             srepo_sch_node_name(cly_change_path_node(path)),
+		             strerror(-(int)len));
+		return (int)len;
+	}
+
+	err = srepo_dat_delete_bypath(session,
+	                              dpth,
+	                              SR_EDIT_NON_RECURSIVE | SR_EDIT_STRICT);
+	if (err != SR_ERR_OK) {
+		cly_cmd_talk(command,
+		             "cannot delete %s: failed to add entry: %s",
+		             srepo_sch_node_name(cly_change_path_node(path)),
+		             sr_strerror(err));
+		goto free;
+	}
+
+	err = srepo_apply_changes(session);
+	if (err != SR_ERR_OK) {
+		cly_cmd_talk(command,
+		             "cannot delete %s: failed to apply changes: %s",
+		             srepo_sch_node_name(cly_change_path_node(path)),
+		             sr_strerror(err));
+		goto discard;
+	}
+
+	cly_free(dpth);
+
+	return 0;
+
+discard:
+	srepo_discard_changes(session);
+free:
 	cly_free(dpth);
 
 	return -EPERM;

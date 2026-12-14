@@ -89,6 +89,30 @@ cly_arg_parse(const struct cly_arg * argument,
 	                            data);
 }
 
+static inline
+void
+cly_arg_complete_null(const struct cly_arg * argument __unused,
+                      const struct cly_cmd * command __unused,
+                      const struct cly_dir * directory __unused,
+                      struct cly_context *   context __unused,
+                      const char *           word __unused,
+                      size_t                 length __unused,
+                      int                    argc __unused,
+                      const char * const     argv[] __unused,
+                      struct cly_match *     matches __unused)
+{
+	cly_arg_assert(argument);
+	cly_assert(command);
+	cly_assert(directory);
+	cly_assert(context);
+	cly_assert(word);
+	cly_assert(length < CLY_ARG_MAX);
+	cly_assert(strnlen(word, CLY_ARG_MAX) == length);
+	cly_assert(argc >= 0);
+	cly_assert(!argc || argv);
+	cly_assert(matches);
+}
+
 static inline void
 cly_arg_complete(const struct cly_arg * argument,
                  const struct cly_cmd * command,

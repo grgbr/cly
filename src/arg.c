@@ -620,8 +620,8 @@ cly_arg_complete_kword_parm(const struct cly_arg * argument,
                             struct cly_context *   context __unused,
                             const char *           word,
                             size_t                 length,
-                            int                    argc __unused,
-                            const char * const     argv[] __unused,
+                            int                    argc,
+                            const char * const     argv[],
                             struct cly_match *     matches)
 {
 	cly_arg_assert_kword_parm((const struct cly_arg_kword_parm *)argument);

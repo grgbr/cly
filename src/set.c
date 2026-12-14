@@ -17,7 +17,9 @@ struct cly_set_cmd {
 	cly_cmd_assert(&(_cmd)->super); \
 	cly_assert((_cmd)->path); \
 	cly_assert((_cmd)->len); \
-	cly_assert((_cmd)->len < SREPO_XPATH_SIZE)
+	cly_assert((_cmd)->len < SREPO_XPATH_SIZE); \
+	cly_assert((_cmd)->max_chg); \
+	cly_assert((_cmd)->max_chg <= CLY_CHANGE_BATCH_NR)
 
 struct cly_set_work {
 	struct cly_work           super;
@@ -41,7 +43,11 @@ struct cly_set_list_cmd {
 #define cly_set_assert_list_cmd(_cmd) \
 	cly_assert(_cmd); \
 	cly_cmd_assert(&(_cmd)->super); \
-	cly_change_path_assert(&(_cmd)->path)
+	cly_change_path_assert(&(_cmd)->path); \
+	cly_assert((_cmd)->max_pred); \
+	cly_assert((_cmd)->max_pred <= CLY_KEY_PRED_NR); \
+	cly_assert((_cmd)->max_chg); \
+	cly_assert((_cmd)->max_chg <= CLY_CHANGE_BATCH_NR)
 
 struct cly_set_list_work {
 	struct cly_set_work    super;
@@ -71,8 +77,6 @@ cly_set_exec_work(struct cly_work * work, struct cly_context * context)
 	cly_set_assert_work((const struct cly_set_work *)work);
 	cly_set_assert_cmd((const struct cly_set_cmd *)
 	                   ((const struct cly_set_work *)work)->cmd);
-	cly_assert(((const struct cly_set_cmd *)
-	            ((const struct cly_set_work *)work)->cmd)->max_chg);
 	cly_assert_context(context);
 
 	const struct cly_set_work * wk = (const struct cly_set_work *)work;
@@ -175,7 +179,6 @@ cly_set_parse_cmd(const struct cly_cmd * command,
                   const char * const     argv[])
 {
 	cly_set_assert_cmd((const struct cly_set_cmd *)command);
-	cly_assert(((const struct cly_set_cmd *)command)->max_chg);
 	cly_dir_assert(directory);
 	cly_assert_context(context);
 	cly_assert(argv);
@@ -216,7 +219,10 @@ destroy:
 static void
 cly_set_fini_cmd(struct cly_cmd * command)
 {
-	cly_set_assert_cmd((struct cly_set_cmd *)command);
+	cly_cmd_assert(command);
+	cly_assert(((struct cly_set_cmd *)command)->path);
+	cly_assert(((struct cly_set_cmd *)command)->len);
+	cly_assert(((struct cly_set_cmd *)command)->len < SREPO_XPATH_SIZE);
 
 	srepo_free(((struct cly_set_cmd *)command)->path);
 }
@@ -398,12 +404,12 @@ cly_set_parse_key_arg(const struct cly_arg * argument,
                       const struct cly_cmd * command,
                       const struct cly_dir * directory __unused,
                       struct cly_context *   context __unused,
-                      int                    argc __unused,
+                      int                    argc,
                       const char * const     argv[],
                       void *                 data)
 {
 	cly_assert(argument);
-	cly_cmd_assert(command);
+	cly_set_assert_list_cmd((const struct cly_set_list_cmd *)command);
 	cly_dir_assert(directory);
 	cly_assert_context(context);
 	cly_assert(argc >= 1);
@@ -418,9 +424,42 @@ cly_set_parse_key_arg(const struct cly_arg * argument,
 	                         ((struct cly_set_list_work *)data)->preds);
 }
 
+static void
+cly_set_complete_key_arg(const struct cly_arg * argument,
+                         const struct cly_cmd * command,
+                         const struct cly_dir * directory,
+                         struct cly_context *   context,
+                         const char *           word,
+                         size_t                 length,
+                         int                    argc,
+                         const char * const     argv[],
+                         struct cly_match *     matches)
+{
+	cly_assert(argument);
+	cly_set_assert_list_cmd((const struct cly_set_list_cmd *)command);
+	cly_dir_assert(directory);
+	cly_assert_context(context);
+	cly_assert(argc >= 0);
+	cly_match_assert(matches);
+
+	const struct cly_set_list_cmd * cmd = (const struct cly_set_list_cmd *)
+	                                      command;
+
+	if ((unsigned int)argc < cmd->max_pred)
+		cly_key_complete_arg(argument,
+		                     command,
+		                     directory,
+		                     context,
+		                     word,
+		                     length,
+		                     argc,
+		                     argv,
+		                     matches);
+}
+
 static const struct cly_arg_ops cly_set_key_arg_ops = {
 	.parse    = cly_set_parse_key_arg,
-	.complete = cly_key_complete_arg
+	.complete = cly_set_complete_key_arg
 };
 
 /******************************************************************************
@@ -519,8 +558,6 @@ cly_set_parse_list_cmd(const struct cly_cmd * command,
                        const char * const     argv[])
 {
 	cly_set_assert_list_cmd((const struct cly_set_list_cmd *)command);
-	cly_assert(((const struct cly_set_list_cmd *)command)->max_pred);
-	cly_assert(((const struct cly_set_list_cmd *)command)->max_chg);
 	cly_dir_assert(directory);
 	cly_assert_context(context);
 	cly_assert(argv);
@@ -568,7 +605,8 @@ destroy:
 static void
 cly_set_fini_list_cmd(struct cly_cmd * command)
 {
-	cly_set_assert_list_cmd((struct cly_set_list_cmd *)command);
+	cly_cmd_assert(&((struct cly_set_list_cmd *)command)->super);
+	cly_change_path_assert(&((struct cly_set_list_cmd *)command)->path);
 
 	cly_change_path_fini(&((struct cly_set_list_cmd *)command)->path);
 }

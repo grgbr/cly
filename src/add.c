@@ -17,6 +17,10 @@ struct cly_add_cmd {
 	cly_assert(_cmd); \
 	cly_cmd_assert(&(_cmd)->super); \
 	cly_change_path_assert(&(_cmd)->path); \
+	cly_assert((_cmd)->max_pred); \
+	cly_assert((_cmd)->max_pred <= CLY_KEY_PRED_NR); \
+	cly_assert((_cmd)->max_chg); \
+	cly_assert((_cmd)->max_chg <= CLY_CHANGE_BATCH_NR); \
 	cly_arg_assert((_cmd)->choices)
 
 struct cly_add_work {
@@ -42,11 +46,12 @@ cly_add_parse_key_arg(const struct cly_arg * argument,
                       const struct cly_cmd * command,
                       const struct cly_dir * directory __unused,
                       struct cly_context *   context __unused,
-                      int                    argc __unused,
+                      int                    argc,
                       const char * const     argv[],
                       void *                 data)
 {
 	cly_assert(argument);
+	cly_add_assert_cmd((const struct cly_add_cmd *)command);
 	cly_cmd_assert(command);
 	cly_dir_assert(directory);
 	cly_assert_context(context);
@@ -64,7 +69,7 @@ cly_add_parse_key_arg(const struct cly_arg * argument,
 
 static const struct cly_arg_ops cly_add_key_arg_ops = {
 	.parse    = cly_add_parse_key_arg,
-	.complete = cly_key_complete_arg
+	.complete = cly_arg_complete_null
 };
 
 /******************************************************************************
@@ -229,8 +234,6 @@ cly_add_parse_cmd(const struct cly_cmd * command,
                   const char * const     argv[])
 {
 	cly_add_assert_cmd((const struct cly_add_cmd *)command);
-	cly_assert(((const struct cly_add_cmd *)command)->max_pred);
-	cly_assert(((const struct cly_add_cmd *)command)->max_chg);
 	cly_dir_assert(directory);
 	cly_assert_context(context);
 	cly_assert(argv);
@@ -343,7 +346,9 @@ cly_add_createn_add_parms(struct cly_add_cmd *     command,
 	                                                    command);
 
 	srepo_sch_foreach_child(node, scn) {
-		if ((srepo_sch_node_type(scn) == LYS_LEAF) && filter(scn)) {
+		if ((srepo_sch_node_type(scn) == LYS_LEAF) &&
+		    !srepo_sch_is_key(scn) &&
+		    filter(scn)) {
 			struct cly_leaf_parm * parm;
 
 			cly_assert(cnt <= CLY_CHANGE_BATCH_NR);

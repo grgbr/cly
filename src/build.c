@@ -3,6 +3,7 @@
 #include "show.h"
 #include "set.h"
 #include "add.h"
+#include "del.h"
 
 /******************************************************************************
  * Command line hierarchy builder utilities.
@@ -323,6 +324,16 @@ cly_build_handle_list(struct cly_build_stat *  state,
 		if (ret)
 			return srepo_sys_error(ret);
 
+		/*
+		 * Create and attach a delete configuration command to the
+		 * directory just created.
+		 */
+		ret = cly_del_make_cmd(dir,
+		                       (const struct lysc_node *)list,
+		                       "del");
+		if (ret)
+			return srepo_sys_error(ret);
+
 		cly_build_push(builder, cly_build_process_list, dir);
 
 		return SREPO_CONT_WALK_RET;
@@ -618,6 +629,16 @@ cly_build_handle_toplist(struct cly_build_stat *       state __unused,
 		ret = cly_add_make_cmd(dir,
 		                       (const struct lysc_node *)list,
 		                       "add");
+		if (ret)
+			return srepo_sys_error(ret);
+
+		/*
+		 * Create and attach a delete configuration command to the
+		 * directory just created.
+		 */
+		ret = cly_del_make_cmd(dir,
+		                       (const struct lysc_node *)list,
+		                       "del");
 		if (ret)
 			return srepo_sys_error(ret);
 

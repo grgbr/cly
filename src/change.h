@@ -157,6 +157,13 @@ cly_change_exec_setlist_batch(const struct cly_change_batch * batch,
                               const struct cly_cmd *          command)
 	__cly_nonull(1, 2, 3, 4, 5) __warn_result;
 
+extern int
+cly_change_exec_del(const struct cly_change_path * path,
+                    const struct cly_key_preds *   predicates,
+                    sr_session_ctx_t *             session,
+                    const struct cly_cmd *         command)
+	__cly_nonull(1, 2, 3, 4) __warn_result;
+
 extern struct cly_change_batch *
 cly_change_create_batch(unsigned int nr);
 

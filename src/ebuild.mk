@@ -50,6 +50,7 @@ cly-objs       := common.o \
                   leaf.o \
                   set.o \
                   add.o \
+                  del.o \
                   \
                   list.o \
                   cd.o \
