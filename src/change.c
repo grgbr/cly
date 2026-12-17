@@ -317,7 +317,7 @@ cly_change_batch_exists(const struct cly_change_batch * batch,
                         const struct lysc_node *        node)
 {
 	cly_change_assert_batch(batch);
-	cly_assert(batch->cnt < batch->nr);
+	cly_assert(batch->cnt <= batch->nr);
 	cly_assert(node);
 
 	unsigned int c;

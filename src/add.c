@@ -207,7 +207,7 @@ cly_add_validate_batch(const struct cly_change_batch * changes,
 			(const struct cly_leaf_parm *)arg;
 
 		/*
-		 *  No need to check for key leaves since these are already
+		 * No need to check for key leaves since these are already
 		 * checked thanks to a call to cly_key_preds_full().
 		 */
 		leaf = (const struct lysc_node *)parm->leaf;
