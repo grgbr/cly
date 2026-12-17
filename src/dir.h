@@ -276,6 +276,11 @@ extern void
 cly_dir_work_release(struct cly_work * work);
 
 extern struct cly_arg *
-cly_dir_work_createn_add_arg(struct cly_node * cmd_or_arg);
+cly_dir_work_createn_add_arg(struct cly_node * cmd_or_arg)
+	__cly_nonull(1);
+
+extern struct cly_arg *
+cly_dir_work_createn_add_optarg(struct cly_node * cmd_or_arg)
+	__cly_nonull(1);
 
 #endif /* _CLY_DIR_H */
