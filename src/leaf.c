@@ -232,35 +232,34 @@ cly_leaf_make_ident_value(char                      value[CLY_ARG_MAX],
 
 #warning TODO: get rid of recursion
 static void
-cly_leaf_complete_derived_ident(const struct cly_leaf_parm * parameter,
-                                const struct lysc_ident *    identity,
-                                const char *                 word,
-                                size_t                       length,
-                                struct cly_match *           matches,
-                                char                         string[CLY_ARG_MAX])
+cly_leaf_complete_derived_ident(
+	const struct cly_leaf_parm * parameter,
+	const struct lysc_ident *    identity,
+	const char *                 word,
+	size_t                       length,
+	struct cly_match *           matches,
+	char                         string[CLY_ARG_MAX])
 {
 	LY_ARRAY_COUNT_TYPE idx;
 
-	LY_ARRAY_FOR_INDEX(identity->derived, idx) {
-		const struct lysc_ident * ident = identity->derived[idx];
-		ssize_t                   len;
+	ssize_t len;
 
-		len = cly_leaf_make_ident_value(string, ident);
-		if (len > 0)
-			cly_leaf_complete_term(string,
-			                       len,
-			                       parameter,
-			                       word,
-			                       length,
-			                       matches);
+	len = cly_leaf_make_ident_value(string, identity);
+	if (len > 0)
+		cly_leaf_complete_term(string,
+		                       len,
+		                       parameter,
+		                       word,
+		                       length,
+		                       matches);
 
+	LY_ARRAY_FOR_INDEX(identity->derived, idx)
 		cly_leaf_complete_derived_ident(parameter,
-		                                ident,
+		                                identity->derived[idx],
 		                                word,
 		                                length,
 		                                matches,
 		                                string);
-	}
 }
 
 static void
@@ -277,11 +276,8 @@ cly_leaf_complete_identref(const struct cly_leaf_parm *         parameter,
 	cly_assert(str);
 
 	/*
-	 * As stated into setion 9.10.2 «The identityref's "base" Statement» of
-	 * RFC7950...
+	 * See setion 9.10.2 «The identityref's "base" Statement» of RFC7950...
 	 */
-#warning TODO: make sure that all generated completion matches / identities are \
-         derived from all the identityref base identities !!
 	LY_ARRAY_FOR_INDEX(type->bases, bidx) {
 		const struct lysc_ident * base = type->bases[bidx];
 		LY_ARRAY_COUNT_TYPE       didx;
