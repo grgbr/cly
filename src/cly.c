@@ -1022,40 +1022,78 @@ err:
 }
 
 static int
-cly_run_cmd(struct cly_context * context, const struct cly_settings * settings)
+cly_run_shell(struct cly_context * context)
 {
-	cly_assert(settings->mode == CLY_CMD_MODE_SET);
-	cly_assert(settings->cmd);
 	cly_assert_context(context);
 
+	int ret;
+
+	ret = cly_shell_init(true,
+	                     " \t;\n",
+	                     '>',
+	                     context->colored,
+	                     cly_complete,
+	                     context);
+	if (ret)
+		return ret;
+
+	while (true) {
+		struct cly_expr_blk eblk = CLY_EXPR_BLK_INIT(eblk);
+
+		ret = cly_shell_read_expr(&eblk);
+		cly_assert(ret <= 0);
+		if (!ret) {
+			/* General expression syntax ok. */
+			ret = cly_parse_expr_blk(context, &eblk);
+			if (!ret)
+				ret = cly_exec_workq(context);
+		}
+
+		/* Release expression block resources. */
+		cly_expr_blk_fini(&eblk);
+
+		if (ret == -ESHUTDOWN) {
+			if (cly_ending || context->edit != CLY_DIRTY_EDIT_STAT)
+				break;
+
+			cly_talk("cannot quit: uncommited changes left");
+		}
+	}
+
+	cly_shell_fini();
+
+	return (context->edit != CLY_DIRTY_EDIT_STAT) ? 0 : -ECANCELED;
+}
+
+static int
+cly_run_cmd(struct cly_context * context, const char * command)
+{
+	cly_assert_context(context);
+	cly_assert(command);
+
+	char *              cmd = cly_strdup(command);
 	struct cly_expr_blk eblk = CLY_EXPR_BLK_INIT(eblk);
-	char *              cmd = cly_strdup(settings->cmd);
 	int                 ret;
 
-	if (cly_ending) {
-		ret = -ESHUTDOWN;
-		goto free;
-	}
+	cly_assert(cmd);
 
 	ret = cly_expr_blk_parse_line(&eblk, cmd);
 	cly_assert(ret <= 0);
-	if (ret)
-		goto fini;
+	if (ret) {
+		cly_free(cmd);
+		return ret;
+	}
 
 	/* General expression syntax ok. */
 	ret = cly_parse_expr_blk(context, &eblk);
 	if (!ret)
-		ret = cly_exec_workq(context);
+		ret = (!cly_ending) ? cly_exec_workq(context) : -ESHUTDOWN;
 
 	/* Release expression block resources. */
 	cly_expr_blk_fini(&eblk);
 
-	return ret;
-
-fini:
-	cly_expr_blk_fini(&eblk);
-free:
-	cly_free(cmd);
+	if (!ret && (context->edit == CLY_DIRTY_EDIT_STAT))
+		ret = -ECANCELED;
 
 	return ret;
 }
@@ -1085,53 +1123,15 @@ main(int argc, char * const argv[])
 	if (ret)
 		goto out;
 
-	if (sets.mode == CLY_INTERACT_MODE_SET) {
-		ret = cly_shell_init(true,
-		                     " \t;\n",
-		                     '>',
-		                     ctx.colored,
-		                     cly_complete,
-		                     &ctx);
-		if (ret)
-			goto fini;
-		if (cly_ending)
-			goto fini_shell;
-
-		while (true) {
-			struct cly_expr_blk eblk = CLY_EXPR_BLK_INIT(eblk);
-
-			ret = cly_shell_read_expr(&eblk);
-			cly_assert(ret <= 0);
-			if (!ret) {
-				/* General expression syntax ok. */
-				ret = cly_parse_expr_blk(&ctx, &eblk);
-				if (!ret)
-					ret = cly_exec_workq(&ctx);
-			}
-
-			/* Release expression block resources. */
-			cly_expr_blk_fini(&eblk);
-
-			if (ret == -ESHUTDOWN) {
-				if (ctx.edit != CLY_DIRTY_EDIT_STAT)
-					break;
-
-				cly_talk("cannot quit: "
-				         "uncommited changes left");
-			}
-		}
-
-fini_shell:
-		cly_shell_fini();
-	}
+	if (sets.mode == CLY_INTERACT_MODE_SET)
+		ret = cly_run_shell(&ctx);
+	else if (sets.mode == CLY_CMD_MODE_SET)
+		ret = cly_run_cmd(&ctx, sets.cmd);
 	else
-		ret = cly_run_cmd(&ctx, &sets);
+		cly_assert(0);
 
-	if ((ret == -ESHUTDOWN) && (ctx.edit != CLY_DIRTY_EDIT_STAT))
-		ret = 0;
-
-fini:
 	cly_fini(&ctx);
+
 out:
 	return (!ret) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
