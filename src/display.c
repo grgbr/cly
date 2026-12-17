@@ -309,7 +309,7 @@ cly_display_open_stdio(struct cly_display_stdio * display,
 	}
 	else {
 		display->mode = mode;
-		display->out = rl_outstream;
+		display->out = stdout;
 		return 0;
 	}
 }
@@ -319,7 +319,7 @@ cly_display_close_stdio(struct cly_display_stdio * display)
 {
 	cly_display_assert_stdio(display);
 
-	if (display->mode != CLY_DISPLAY_RAW_MODE) {
+	if (cly_isinteract && (display->mode != CLY_DISPLAY_RAW_MODE)) {
 		fclose(display->out);
 		cly_pager_wait_child(&cly_the_pager);
 	}
@@ -368,7 +368,7 @@ cly_display_open_srepo(struct cly_display_srepo * display,
 	else {
 		display->mode = mode;
 
-		err = srepo_open_stdio_print(&display->out, rl_outstream);
+		err = srepo_open_stdio_print(&display->out, stdout);
 		if (err == SR_ERR_OK)
 			return SR_ERR_OK;
 
@@ -387,7 +387,7 @@ cly_display_close_srepo(struct cly_display_srepo * display)
 
 	srepo_close_print(display->out);
 
-	if (display->mode != CLY_DISPLAY_RAW_MODE)
+	if (cly_isinteract && (display->mode != CLY_DISPLAY_RAW_MODE))
 		cly_pager_stopn_wait(&cly_the_pager);
 }
 
