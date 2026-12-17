@@ -95,5 +95,5 @@ cly_xpath_build_cmd(struct cly_dir * directory)
 	cly_dir_create_cmdn_add(directory, &cmd, "xpath", &cly_xpath_cmd_ops);
 
 	/* Cannot fail either. */
-	cly_dir_work_createn_add_arg(false, (struct cly_node *)cmd);
+	cly_dir_work_createn_add_arg((struct cly_node *)cmd);
 }

@@ -65,7 +65,7 @@ cly_chdir_parse_cmd(const struct cly_cmd * command,
 		cly_assert(ret == argc);
 		ret = cly_sched_work(context, &wk->super);
 		if (ret) {
-			cly_cmd_talk(command, "cannot schedule work.");
+			cly_cmd_talk(command, "cannot schedule work");
 			goto destroy;
 		}
 
@@ -77,7 +77,7 @@ destroy:
 		return ret;
 	}
 
-	cly_cmd_talk(command, "invalid number of argument(s).");
+	cly_cmd_talk(command, "invalid number of argument(s)");
 
 	return -EINVAL;
 }
@@ -103,5 +103,5 @@ cly_chdir_build_cmd(struct cly_dir * directory)
 	cly_dir_create_cmdn_add(directory, &cmd, "cd", &cly_chdir_cmd_ops);
 
 	/* Cannot fail either. */
-	cly_dir_work_createn_add_arg(true, (struct cly_node *)cmd);
+	cly_dir_work_createn_add_arg((struct cly_node *)cmd);
 }

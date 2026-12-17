@@ -186,7 +186,7 @@ cly_find_build_cmd(struct cly_dir * directory)
 
 	/* Cannot fail. */
 	grp = cly_arg_createn_add_choice_group((struct cly_node *)cmd);
-	cly_dir_work_createn_add_arg(false, (struct cly_node *)grp);
+	cly_dir_work_createn_add_arg((struct cly_node *)grp);
 
 	cly_display_createn_add_mode_parm(&pg,
 	                                  cly_find_pager_mode_terms,

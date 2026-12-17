@@ -825,6 +825,8 @@ cly_dir_work_search(const struct cly_dir_work * work,
 
 		ret = cly_dir_search_from_path(&dir, &work->path);
 		if (ret) {
+			char str[CLY_RENDER_MAX];
+
 			/*
 			 * Searching for the current directory cannot fail.
 			 * Hence, `work->orig' should always be a non-empty
@@ -833,7 +835,7 @@ cly_dir_work_search(const struct cly_dir_work * work,
 			cly_assert(work->orig && (work->orig[0] != '\0'));
 			cly_cmd_talk(work->cmd,
 			             "'%s': %s",
-			             work->orig,
+			             cly_render_string(work->orig, str),
 			             cly_dir_strerror(-ret));
 
 			return ret;
@@ -851,9 +853,7 @@ cly_dir_work_search(const struct cly_dir_work * work,
 }
 
 int
-cly_dir_work_parse(struct cly_dir_work * work,
-                   const char *          path,
-                   bool                  mandatory)
+cly_dir_work_parse(struct cly_dir_work * work, const char * path)
 {
 	cly_assert(work);
 	cly_assert(work->cmd);
@@ -861,6 +861,7 @@ cly_dir_work_parse(struct cly_dir_work * work,
 
 	if (!work->orig) {
 		ssize_t ret = 0;
+		char    str[CLY_RENDER_MAX];
 
 		if (*path != '\0') {
 			ret = cly_path_parse(&work->path, path);
@@ -894,12 +895,9 @@ cly_dir_work_parse(struct cly_dir_work * work,
 		return 1;
 
 out:
-		if (!mandatory)
-			return 0;
-
 		cly_cmd_talk(work->cmd,
 		             "'%s': invalid path argument: %s",
-		             path,
+		             cly_render_string(path, str),
 		             cly_path_strerror(-ret));
 		return (int)ret;
 	}
@@ -946,11 +944,6 @@ cly_dir_work_release(struct cly_work * work)
 	cly_dir_work_fini((struct cly_dir_work *)work);
 }
 
-struct cly_dir_work_arg {
-	struct cly_arg super;
-	bool           mand;
-};
-
 static int
 cly_dir_work_parse_arg(const struct cly_arg * argument,
                        const struct cly_cmd * command __unused,
@@ -970,10 +963,7 @@ cly_dir_work_parse_arg(const struct cly_arg * argument,
 
 	int ret;
 
-	ret = cly_dir_work_parse(
-		(struct cly_dir_work *)data,
-		argv[0],
-		((const struct cly_dir_work_arg *)argument)->mand);
+	ret = cly_dir_work_parse((struct cly_dir_work *)data, argv[0]);
 
 	/* Ignore multiple path argument. */
 	return (ret != -EALREADY) ? ret : 0;
@@ -1282,26 +1272,12 @@ static const struct cly_arg_ops cly_dir_work_arg_ops = {
 	.complete = cly_dir_work_complete_arg
 };
 
-struct cly_dir_work_arg *
-cly_dir_work_create_arg(bool mandatory)
+struct cly_arg *
+cly_dir_work_createn_add_arg(struct cly_node * cmd_or_arg)
 {
-	struct cly_dir_work_arg * arg;
+	struct cly_arg * arg;
 
-	arg = (struct cly_dir_work_arg *)
-	      cly_arg_create(sizeof(*arg), &cly_dir_work_arg_ops);
-	cly_assert(arg);
-
-	arg->mand = mandatory;
-
-	return arg;
-}
-
-struct cly_dir_work_arg *
-cly_dir_work_createn_add_arg(bool mandatory, struct cly_node * cmd_or_arg)
-{
-	struct cly_dir_work_arg * arg;
-
-	arg = cly_dir_work_create_arg(mandatory);
+	arg = cly_arg_create(sizeof(*arg), &cly_dir_work_arg_ops);
 	cly_assert(arg);
 
 	cly_node_add_child(cmd_or_arg, (struct cly_node *)arg);

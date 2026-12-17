@@ -77,7 +77,4 @@ TODO
 #. ask wether to exit / quit when editon state is dirty (see get_y_or_n() in
    <readline>/complete.c)
 
-#. remove useless mandatory argument from cly_dir_work_create_arg() and
-   cly_dir_work_createn_add_arg() ?
-
 #. rationalize internal layers error code / string handling

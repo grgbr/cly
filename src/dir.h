@@ -259,9 +259,7 @@ cly_dir_work_search(const struct cly_dir_work * work,
                     const struct cly_dir **     directory);
 
 extern int
-cly_dir_work_parse(struct cly_dir_work *   work,
-                   const char *            path,
-                   bool                    mandatory);
+cly_dir_work_parse(struct cly_dir_work * work, const char * path);
 
 extern struct cly_dir_work *
 cly_dir_work_create(size_t                      size,
@@ -277,12 +275,7 @@ cly_dir_work_destroy(struct cly_dir_work * work)
 extern void
 cly_dir_work_release(struct cly_work * work);
 
-struct cly_dir_work_arg;
-
-extern struct cly_dir_work_arg *
-cly_dir_work_create_arg(bool mandatory);
-
-extern struct cly_dir_work_arg *
-cly_dir_work_createn_add_arg(bool mandatory, struct cly_node * cmd_or_arg);
+extern struct cly_arg *
+cly_dir_work_createn_add_arg(struct cly_node * cmd_or_arg);
 
 #endif /* _CLY_DIR_H */
