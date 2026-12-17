@@ -411,7 +411,9 @@ cly_shell_complete(const char * word, int begin, int end)
 		 * line, then get rid of leading spaces from there...
 		 */
 		first = begin;
-		while (first && (rl_line_buffer[first - 1] != ';'))
+		while (first &&
+		       (rl_line_buffer[first - 1] != ';') &&
+		       (rl_line_buffer[first - 1] != '\n'))
 			first--;
 		first += strspn(&rl_line_buffer[first], " \t");
 		cly_assert(first <= begin);

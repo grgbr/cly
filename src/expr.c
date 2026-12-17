@@ -284,7 +284,6 @@ cly_expr_blk_parse_line(struct cly_expr_blk * block, char * line)
 	cly_assert(line);
 	cly_assert(*line != '\0');
 	cly_assert(strnlen(line, CLY_LINE_MAX) < CLY_LINE_MAX);
-	cly_assert(!strchr(line, '\n'));
 
 	char * ln = line;
 
@@ -293,7 +292,7 @@ cly_expr_blk_parse_line(struct cly_expr_blk * block, char * line)
 		struct cly_expr * expr;
 		int               ret;
 
-		ln += strspn(ln, " \t;");
+		ln += strspn(ln, " \t;\n");
 		if (*ln == '\0')
 			break;
 
@@ -302,7 +301,7 @@ cly_expr_blk_parse_line(struct cly_expr_blk * block, char * line)
 			return -ENOBUFS;
 		}
 
-		str = strsep(&ln, ";");
+		str = strsep(&ln, ";\n");
 		cly_assert(str);
 		cly_assert(*str != '\0');
 
