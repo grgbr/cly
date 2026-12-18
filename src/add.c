@@ -80,7 +80,7 @@ cly_add_complete_key_arg(const struct cly_arg * argument,
 {
 	cly_assert(argument);
 	cly_add_assert_cmd((const struct cly_add_cmd *)command);
-	cly_cmd(((const struct cly_add_cmd *)command)->max_pred);
+	cly_assert(((const struct cly_add_cmd *)command)->max_pred);
 	cly_dir_assert(directory);
 	cly_assert_context(context);
 	cly_assert(argc >= 0);
