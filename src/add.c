@@ -67,9 +67,47 @@ cly_add_parse_key_arg(const struct cly_arg * argument,
 	                         ((struct cly_add_work *)data)->preds);
 }
 
+static void
+cly_add_complete_key_arg(const struct cly_arg * argument,
+                         const struct cly_cmd * command,
+                         const struct cly_dir * directory,
+                         struct cly_context *   context,
+                         const char *           word,
+                         size_t                 length,
+                         int                    argc,
+                         const char * const     argv[],
+                         struct cly_match *     matches)
+{
+	cly_assert(argument);
+	cly_add_assert_cmd((const struct cly_add_cmd *)command);
+	cly_cmd(((const struct cly_add_cmd *)command)->max_pred);
+	cly_dir_assert(directory);
+	cly_assert_context(context);
+	cly_assert(argc >= 0);
+	cly_match_assert(matches);
+
+	const struct cly_add_cmd * cmd = (const struct cly_add_cmd *)command;
+
+	if ((unsigned int)argc < (cmd->max_pred - 1)) {
+		/*
+		 * Complete all key predicates but the last one (which is to be
+		 * created).
+		 */
+		cly_key_complete_arg(argument,
+		                     command,
+		                     directory,
+		                     context,
+		                     word,
+		                     length,
+		                     argc,
+		                     argv,
+		                     matches);
+	}
+}
+
 static const struct cly_arg_ops cly_add_key_arg_ops = {
 	.parse    = cly_add_parse_key_arg,
-	.complete = cly_arg_complete_null
+	.complete = cly_add_complete_key_arg
 };
 
 /******************************************************************************

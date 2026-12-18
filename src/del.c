@@ -72,7 +72,6 @@ cly_del_complete_key_arg(const struct cly_arg * argument,
 {
 	cly_assert(argument);
 	cly_del_assert_cmd((const struct cly_del_cmd *)command);
-	cly_cmd_assert(command);
 	cly_dir_assert(directory);
 	cly_assert_context(context);
 	cly_assert(argc >= 0);
