@@ -412,10 +412,6 @@ cly_change_exec_set(const struct cly_change * change,
 
 	switch (change->type) {
 	case CLY_UPDATE_CHANGE_TYPE:
-		cly_assert(srepo_sch_validate_value(change->scn,
-		                                    change->val,
-		                                    strlen(change->val),
-		                                    NULL) == SR_ERR_OK);
 		ret = srepo_dat_change_bypath(session,
 		                              path,
 		                              change->val,
@@ -504,10 +500,6 @@ cly_change_exec_add(const struct cly_change * change,
 {
 	cly_change_assert(change);
 	cly_assert(change->type == CLY_UPDATE_CHANGE_TYPE);
-	cly_assert(srepo_sch_validate_value(change->scn,
-	                                    change->val,
-	                                    strlen(change->val),
-	                                    NULL) == SR_ERR_OK);
 	cly_assert(session);
 	cly_assert(path);
 	cly_assert(length);

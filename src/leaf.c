@@ -76,10 +76,11 @@ cly_leaf_parse_parm(const struct cly_arg *    argument,
 
 		err = srepo_sch_validate_value((const struct lysc_node *)
 		                               parm->leaf,
+		                               NULL,
 		                               str,
 		                               len,
 		                               NULL);
-		if (err != SR_ERR_OK) {
+		if ((err != SR_ERR_OK) && (err != SR_ERR_VALIDATION_FAILED)) {
 			cly_cmd_talk(command,
 			             "'%s': invalid %s parameter value",
 			             str,

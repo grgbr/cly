@@ -165,9 +165,10 @@ cly_change_exec_del(const struct cly_change_path * path,
 	__cly_nonull(1, 2, 3, 4) __warn_result;
 
 extern struct cly_change_batch *
-cly_change_create_batch(unsigned int nr);
+cly_change_create_batch(unsigned int nr)
+	__warn_result;
 
-static inline
+static inline __cly_nonull(1)
 void
 cly_change_destroy_batch(struct cly_change_batch * batch)
 {

@@ -78,3 +78,15 @@ TODO
    <readline>/complete.c)
 
 #. rationalize internal layers error code / string handling
+
+Notes
+#####
+
+cd /ieee802-dot1q-bridge/bridges/bridge/
+add sw0 bridge-type=ieee802-dot1q-bridge:customer-vlan-bridge address=02-42-00-92-cc-d4
+
+cd /ieee802-dot1q-bridge/bridges/bridge/component/
+add sw0 sw0-comp type=ieee802-dot1q-bridge:c-vlan-component
+
+cd /ietf-interfaces/interfaces/interface/bridge-port/
+add sw0-prt0 bridge-name=sw0 component-name=sw0-comp
