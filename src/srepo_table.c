@@ -551,7 +551,7 @@ cly_srepo_table_init_list(struct cly_srepo_table *   table,
 	cly_srepo_table_array_foreach(&keys, c, node) {
 		err = cly_srepo_table_new_col(table,
 		                              node,
-		                              (double)cnt / 100.0,
+		                              1.0,
 		                              0,
 		                              clr);
 		if (err)
@@ -561,7 +561,7 @@ cly_srepo_table_init_list(struct cly_srepo_table *   table,
 	cly_srepo_table_array_foreach(&fields, c, node) {
 		err = cly_srepo_table_new_col(table,
 		                              node,
-		                              (double)cnt / 100.0,
+		                              1.0 / (double)cnt,
 		                              SCOLS_FL_WRAP,
 		                              clr);
 		if (err)
